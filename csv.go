@@ -191,13 +191,13 @@ func MarshalWithoutHeaders(in interface{}, out io.Writer) (err error) {
 }
 
 // MarshalChan returns the CSV read from the channel.
-// All rows must use the same struct type as the first row. A row may be a struct or a pointer to it.
+// All rows must produce the same column names in the same order as the first row.
 func MarshalChan(c <-chan interface{}, out CSVWriter) error {
 	return writeFromChan(out, c, false)
 }
 
 // MarshalChanWithoutHeaders returns the CSV read from the channel.
-// The row type requirement is the same as for MarshalChan.
+// The column names and order must match the first row, as in MarshalChan.
 func MarshalChanWithoutHeaders(c <-chan interface{}, out CSVWriter) error {
 	return writeFromChan(out, c, true)
 }
