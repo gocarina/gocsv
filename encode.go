@@ -65,6 +65,9 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 		if err := ensureStructOrPtr(valType); err != nil {
 			return err
 		}
+		if valType != inType {
+			return fmt.Errorf("cannot marshal channel row of type %v using the schema for %v", valType, inType)
+		}
 		if err := write(val); err != nil {
 			return err
 		}

@@ -510,6 +510,52 @@ func TestMarshalChanInvalidLaterValue(t *testing.T) {
 	}
 }
 
+func TestMarshalChanRejectsDifferentRowSchema(t *testing.T) {
+	type item struct {
+		Name string `csv:"name"`
+		City string `csv:"city"`
+	}
+	type reorderedItem struct {
+		City string `csv:"city"`
+		Name string `csv:"name"`
+	}
+
+	for name, marshal := range map[string]func(<-chan interface{}, CSVWriter) error{
+		"with headers":    MarshalChan,
+		"without headers": MarshalChanWithoutHeaders,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := make(chan interface{}, 2)
+			rows <- item{Name: "Alice", City: "Paris"}
+			rows <- &reorderedItem{City: "Rome", Name: "Bob"}
+			close(rows)
+
+			err := marshal(rows, csv.NewWriter(&bytes.Buffer{}))
+			if err == nil || !strings.Contains(err.Error(), "reorderedItem") {
+				t.Fatalf("expected an error for the second row type, got %v", err)
+			}
+		})
+	}
+}
+
+func TestMarshalChanAcceptsPointersAndValuesOfSameRowType(t *testing.T) {
+	type item struct {
+		Name string `csv:"name"`
+	}
+	rows := make(chan interface{}, 2)
+	rows <- &item{Name: "Alice"}
+	rows <- item{Name: "Bob"}
+	close(rows)
+
+	var out bytes.Buffer
+	if err := MarshalChan(rows, csv.NewWriter(&out)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "name\nAlice\nBob\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 // TestRenamedTypes tests for marshaling functions on redefined basic types.
 func TestRenamedTypesMarshal(t *testing.T) {
 	samples := []RenamedSample{
