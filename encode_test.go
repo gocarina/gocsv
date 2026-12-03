@@ -568,6 +568,72 @@ func TestMarshalChanAcceptsPointersAndValuesOfSameRowType(t *testing.T) {
 	}
 }
 
+func TestMarshalInterfaceRows(t *testing.T) {
+	type item struct {
+		ID   int    `csv:"id"`
+		Name string `csv:"name"`
+	}
+	type compatible struct {
+		Skip  string `csv:"-"`
+		Code  int    `csv:"id"`
+		Label string `csv:"name"`
+	}
+	rows := []interface{}{
+		item{1, "Paris, France"}, &item{2, "Oslo"}, compatible{"omit", 3, "Lima"},
+	}
+	body := "1,\"Paris, France\"\n2,Oslo\n3,Lima\n"
+	got, err := MarshalString(rows)
+	if err != nil || got != "id,name\n"+body {
+		t.Fatalf("MarshalString: got %q, error %v", got, err)
+	}
+	got, err = MarshalStringWithoutHeaders(&rows)
+	if err != nil || got != body {
+		t.Fatalf("MarshalStringWithoutHeaders: got %q, error %v", got, err)
+	}
+}
+
+func TestMarshalInterfaceRowTypes(t *testing.T) {
+	type item struct {
+		ID int `csv:"id"`
+	}
+	type other struct {
+		ID int `csv:"other"`
+	}
+	got, err := MarshalString([2]interface{}{(*item)(nil), item{7}})
+	if err != nil || got != "id\n\n7\n" {
+		t.Fatalf("got %q, error %v", got, err)
+	}
+	for _, tc := range []struct {
+		rows []interface{}
+		want string
+	}{
+		{[]interface{}{}, "only struct supported"},
+		{[]interface{}{item{1}, nil}, "nil"},
+		{[]interface{}{item{1}, 7}, "cannot use int"},
+		{[]interface{}{item{1}, other{2}}, `column 1 is "other", want "id"`},
+	} {
+		if _, err := MarshalString(tc.rows); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("MarshalString(%v): got %v, want error containing %q", tc.rows, err, tc.want)
+		}
+	}
+}
+
+func TestMarshalInterfaceRowFieldMethods(t *testing.T) {
+	type item struct {
+		Price RenamedFloat64Unmarshaler `csv:"price"`
+	}
+	good := item{1.4}
+	got, err := MarshalString([]interface{}{good, &good})
+	if err != nil || got != "price\n\"1,4\"\n\"1,4\"\n" {
+		t.Fatalf("got %q, error %v", got, err)
+	}
+	_, err = MarshalString([]interface{}{item{4.2}})
+	var fieldError MarshalError
+	if !errors.As(err, &fieldError) {
+		t.Fatalf("expected an error from the field marshaler, got %v", err)
+	}
+}
+
 func TestMarshalChanAcceptsDistinctTypesWithMatchingColumns(t *testing.T) {
 	type item struct {
 		Name string `csv:"name"`

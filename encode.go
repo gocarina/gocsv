@@ -20,13 +20,31 @@ func newEncoder(out io.Writer) *encoder {
 }
 
 func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) error {
-	// The first value determines the column names and order.
-	firstValue, ok := <-c
+	first, ok := <-c
 	if !ok {
 		return ErrChannelIsClosed
 	}
-	inValue, inType := getConcreteReflectValueAndType(firstValue) // Get the concrete type
-	if err := ensureInInnerType(inType); err != nil {
+	return writeDynamicRows(writer, omitHeaders, "channel", reflect.ValueOf(first), func() (reflect.Value, bool) {
+		value, ok := <-c
+		return reflect.ValueOf(value), ok
+	})
+}
+
+func rowStructType(row reflect.Value) (reflect.Type, error) {
+	if !row.IsValid() {
+		return nil, errors.New("cannot use nil, only struct supported")
+	}
+	t := row.Type()
+	if t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return t, ensureInInnerType(t)
+}
+
+// The first row supplies the column names and order for all later rows.
+func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first reflect.Value, next func() (reflect.Value, bool)) error {
+	inType, err := rowStructType(first)
+	if err != nil {
 		return err
 	}
 	inInnerStructInfo := getStructInfo(inType) // Get the inner struct info to get CSV annotations
@@ -43,22 +61,9 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 		}
 	}
 	row := make([]string, len(csvHeadersLabels))
-	write := func(val reflect.Value, fields []fieldInfo) error {
-		for j, field := range fields {
-			value, err := getInnerField(val, false, field.IndexChain)
-			if err != nil {
-				return err
-			}
-			row[j] = value
-		}
-		return writer.Write(row)
-	}
-	if err := write(inValue, inInnerStructInfo.Fields); err != nil {
-		return err
-	}
-	for v := range c {
-		val, valType := getConcreteReflectValueAndType(v)
-		if err := ensureInInnerType(valType); err != nil {
+	for val, ok := first, true; ok; val, ok = next() {
+		valType, err := rowStructType(val)
+		if err != nil {
 			return err
 		}
 		info := inInnerStructInfo
@@ -68,15 +73,23 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 				return info.Err
 			}
 			if len(info.Fields) != len(csvHeadersLabels) {
-				return fmt.Errorf("cannot marshal channel row of type %v: got %d columns, want %d", valType, len(info.Fields), len(csvHeadersLabels))
+				return fmt.Errorf("cannot marshal %s row of type %v: got %d columns, want %d", source, valType, len(info.Fields), len(csvHeadersLabels))
 			}
 			for i, field := range info.Fields {
 				if name := field.getFirstKey(); name != csvHeadersLabels[i] {
-					return fmt.Errorf("cannot marshal channel row of type %v: column %d is %q, want %q", valType, i+1, name, csvHeadersLabels[i])
+					return fmt.Errorf("cannot marshal %s row of type %v: column %d is %q, want %q", source, valType, i+1, name, csvHeadersLabels[i])
 				}
 			}
 		}
-		if err := write(val, info.Fields); err != nil {
+		isPointer := val.Kind() == reflect.Ptr
+		for j, field := range info.Fields {
+			value, err := getInnerField(val, isPointer, field.IndexChain)
+			if err != nil {
+				return err
+			}
+			row[j] = value
+		}
+		if err := writer.Write(row); err != nil {
 			return err
 		}
 	}
@@ -88,6 +101,26 @@ func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
 	inValue, inType := getConcreteReflectValueAndType(in) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
 	if err := ensureInType(inType); err != nil {
 		return err
+	}
+	if inType.Elem().Kind() == reflect.Interface && inValue.Len() > 0 {
+		i := 0
+		next := func() (reflect.Value, bool) {
+			if i == inValue.Len() {
+				return reflect.Value{}, false
+			}
+			row := inValue.Index(i).Elem()
+			i++
+			// A struct stored in an interface is not addressable. Give its fields
+			// the same pointer-receiver marshal methods as a typed slice element.
+			if row.Kind() == reflect.Struct {
+				addressable := reflect.New(row.Type())
+				addressable.Elem().Set(row)
+				row = addressable
+			}
+			return row, true
+		}
+		first, _ := next()
+		return writeDynamicRows(writer, omitHeaders, inType.Kind().String(), first, next)
 	}
 	inInnerWasPointer, inInnerType := getConcreteContainerInnerType(inType) // Get the concrete inner type (not pointer) (Container<"?">)
 	if err := ensureInInnerType(inInnerType); err != nil {
