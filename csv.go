@@ -647,6 +647,7 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 				header = make([]string, len(record))
 				copy(header, record)
 			}
+			trimBOM(header)
 		} else {
 			dict := map[string]string{}
 			for i := range header {
@@ -672,6 +673,7 @@ func CSVToChanMaps(reader io.Reader, c chan<- map[string]string) error {
 		}
 		if header == nil {
 			header = record
+			trimBOM(header)
 		} else {
 			dict := map[string]string{}
 			for i := range header {
