@@ -265,6 +265,13 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 	if !field.CanSet() {
 		return fmt.Errorf("cannot set field of type %s", field.Type())
 	}
+	if field.Kind() == reflect.Interface && field.Type().NumMethod() == 0 {
+		if omitEmpty && value == "" {
+			return nil
+		}
+		field.Set(reflect.ValueOf(value))
+		return nil
+	}
 
 	switch field.Interface().(type) {
 	case string:

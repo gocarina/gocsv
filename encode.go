@@ -20,16 +20,15 @@ func newEncoder(out io.Writer) *encoder {
 }
 
 func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) error {
-	// Get the first value. It wil determine the header structure.
+	// The first value determines the column names and order.
 	firstValue, ok := <-c
 	if !ok {
 		return ErrChannelIsClosed
 	}
 	inValue, inType := getConcreteReflectValueAndType(firstValue) // Get the concrete type
-	if err := ensureStructOrPtr(inType); err != nil {
+	if err := ensureInInnerType(inType); err != nil {
 		return err
 	}
-	inInnerWasPointer := inType.Kind() == reflect.Ptr
 	inInnerStructInfo := getStructInfo(inType) // Get the inner struct info to get CSV annotations
 	if inInnerStructInfo.Err != nil {
 		return inInnerStructInfo.Err
@@ -43,29 +42,41 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 			return err
 		}
 	}
-	write := func(val reflect.Value) error {
-		for j, fieldInfo := range inInnerStructInfo.Fields {
-			csvHeadersLabels[j] = ""
-			inInnerFieldValue, err := getInnerField(val, inInnerWasPointer, fieldInfo.IndexChain) // Get the correct field header <-> position
+	row := make([]string, len(csvHeadersLabels))
+	write := func(val reflect.Value, fields []fieldInfo) error {
+		for j, field := range fields {
+			value, err := getInnerField(val, false, field.IndexChain)
 			if err != nil {
 				return err
 			}
-			csvHeadersLabels[j] = inInnerFieldValue
+			row[j] = value
 		}
-		if err := writer.Write(csvHeadersLabels); err != nil {
-			return err
-		}
-		return nil
+		return writer.Write(row)
 	}
-	if err := write(inValue); err != nil {
+	if err := write(inValue, inInnerStructInfo.Fields); err != nil {
 		return err
 	}
 	for v := range c {
-		val, valType := getConcreteReflectValueAndType(v) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
-		if err := ensureStructOrPtr(valType); err != nil {
+		val, valType := getConcreteReflectValueAndType(v)
+		if err := ensureInInnerType(valType); err != nil {
 			return err
 		}
-		if err := write(val); err != nil {
+		info := inInnerStructInfo
+		if valType != inType {
+			info = getStructInfo(valType)
+			if info.Err != nil {
+				return info.Err
+			}
+			if len(info.Fields) != len(csvHeadersLabels) {
+				return fmt.Errorf("cannot marshal channel row of type %v: got %d columns, want %d", valType, len(info.Fields), len(csvHeadersLabels))
+			}
+			for i, field := range info.Fields {
+				if name := field.getFirstKey(); name != csvHeadersLabels[i] {
+					return fmt.Errorf("cannot marshal channel row of type %v: column %d is %q, want %q", valType, i+1, name, csvHeadersLabels[i])
+				}
+			}
+		}
+		if err := write(val, info.Fields); err != nil {
 			return err
 		}
 	}
@@ -111,17 +122,6 @@ func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
 	}
 	writer.Flush()
 	return writer.Error()
-}
-
-// ensureStructOrPtr checks if t is a struct or a pointer.
-func ensureStructOrPtr(t reflect.Type) error {
-	switch t.Kind() {
-	case reflect.Struct:
-		fallthrough
-	case reflect.Ptr:
-		return nil
-	}
-	return fmt.Errorf("cannot use " + t.String() + ", only struct or ptr supported")
 }
 
 // Check if the inType is an array or a slice

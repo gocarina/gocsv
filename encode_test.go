@@ -510,6 +510,102 @@ func TestMarshalChanInvalidLaterValue(t *testing.T) {
 	}
 }
 
+func TestMarshalChanRejectsDifferentRowSchema(t *testing.T) {
+	type item struct {
+		Name string `csv:"name"`
+		City string `csv:"city"`
+	}
+	type reorderedItem struct {
+		City string `csv:"city"`
+		Name string `csv:"name"`
+	}
+	type shorterItem struct {
+		Name string `csv:"name"`
+	}
+
+	for name, marshal := range map[string]func(<-chan interface{}, CSVWriter) error{
+		"with headers":    MarshalChan,
+		"without headers": MarshalChanWithoutHeaders,
+	} {
+		for _, tc := range []struct {
+			name string
+			row  interface{}
+			want string
+		}{
+			{"reordered", &reorderedItem{City: "Rome", Name: "Bob"}, `column 1 is "city", want "name"`},
+			{"shorter", shorterItem{Name: "Bob"}, "got 1 columns, want 2"},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				rows := make(chan interface{}, 2)
+				rows <- item{Name: "Alice", City: "Paris"}
+				rows <- tc.row
+				close(rows)
+
+				err := marshal(rows, csv.NewWriter(&bytes.Buffer{}))
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("expected error containing %q, got %v", tc.want, err)
+				}
+			})
+		}
+	}
+}
+
+func TestMarshalChanAcceptsPointersAndValuesOfSameRowType(t *testing.T) {
+	type item struct {
+		Name string `csv:"name"`
+	}
+	rows := make(chan interface{}, 2)
+	rows <- &item{Name: "Alice"}
+	rows <- item{Name: "Bob"}
+	close(rows)
+
+	var out bytes.Buffer
+	if err := MarshalChan(rows, csv.NewWriter(&out)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "name\nAlice\nBob\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestMarshalChanAcceptsDistinctTypesWithMatchingColumns(t *testing.T) {
+	type item struct {
+		Name string `csv:"name"`
+		City string `csv:"city"`
+	}
+	type sameLayout item
+	type differentLayout struct {
+		Ignored string `csv:"-"`
+		Name    string `csv:"name"`
+		City    string `csv:"city"`
+	}
+	for _, tc := range []struct {
+		name    string
+		marshal func(<-chan interface{}, CSVWriter) error
+		header  string
+	}{
+		{"with headers", MarshalChan, "name,city\n"},
+		{"without headers", MarshalChanWithoutHeaders, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := make(chan interface{}, 4)
+			rows <- item{Name: "Alice", City: "Paris"}
+			rows <- sameLayout{Name: "Bob", City: "Rome"}
+			rows <- &differentLayout{Ignored: "do not write", Name: "Carol", City: "Oslo"}
+			rows <- item{Name: "Dave", City: "Cairo"}
+			close(rows)
+
+			var out bytes.Buffer
+			if err := tc.marshal(rows, csv.NewWriter(&out)); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := out.String(), tc.header+"Alice,Paris\nBob,Rome\nCarol,Oslo\nDave,Cairo\n"; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 // TestRenamedTypes tests for marshaling functions on redefined basic types.
 func TestRenamedTypesMarshal(t *testing.T) {
 	samples := []RenamedSample{
