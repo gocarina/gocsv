@@ -218,7 +218,9 @@ func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interf
 						Column: j + 1,
 						Err:    err,
 					}
-					return &parseError
+					if errHandler == nil || !errHandler(&parseError) {
+						return &parseError
+					}
 				}
 				continue
 			}
@@ -320,7 +322,9 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 						Column: j + 1,
 						Err:    err,
 					}
-					return &parseError
+					if errHandler == nil || !errHandler(&parseError) {
+						return &parseError
+					}
 				}
 
 				continue
