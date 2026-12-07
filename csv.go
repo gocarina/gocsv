@@ -46,6 +46,10 @@ var FieldsCombiner = "."
 // or convert '-' to '_'.
 type Normalizer func(string) string
 
+// ErrorHandler decides whether to continue after a field conversion error.
+// Returning true continues with the next field in the same row. Changes made
+// by a custom unmarshaler before it returned the error are not rolled back.
+// Returning false stops decoding and returns the error.
 type ErrorHandler func(*csv.ParseError) bool
 
 // headerNormalization is the Normalizer in use together with the struct infos
@@ -245,7 +249,10 @@ func Unmarshal(in io.Reader, out interface{}) error {
 	return readTo(newSimpleDecoderFromReader(in), out)
 }
 
-// Unmarshal parses the CSV from the reader in the interface.
+// UnmarshalWithErrorHandler decodes CSV records into a slice or array.
+// The decoder sizes the output slice before converting fields. If decoding
+// stops on a field error, only rows before the failing row have been stored.
+// Later entries may still contain values from a reused slice.
 func UnmarshalWithErrorHandler(in io.Reader, errHandle ErrorHandler, out interface{}) error {
 	return readToWithErrorHandler(newSimpleDecoderFromReader(in), errHandle, out)
 }
