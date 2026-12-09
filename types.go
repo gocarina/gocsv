@@ -254,6 +254,9 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 			return nil
 		}
 		if field.IsNil() {
+			if !field.CanSet() {
+				return fmt.Errorf("cannot set field of type %s", field.Type())
+			}
 			field.Set(reflect.New(field.Type().Elem()))
 		}
 		field = field.Elem()

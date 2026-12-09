@@ -244,10 +244,16 @@ func TestSetFieldRejectsInvalidAndUnexportedValues(t *testing.T) {
 	}
 
 	type row struct {
-		unexported string
+		unexported        string
+		unexportedPointer *string
 	}
 	field := reflect.ValueOf(&row{}).Elem().Field(0)
 	if err := setField(field, "value", false); err == nil {
 		t.Fatal("expected an error for an unexported field")
+	}
+
+	field = reflect.ValueOf(&row{}).Elem().Field(1)
+	if err := setField(field, "value", false); err == nil || err.Error() != "cannot set field of type *string" {
+		t.Fatalf("expected cannot set field of type *string, got %v", err)
 	}
 }
