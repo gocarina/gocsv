@@ -25,7 +25,10 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 	if !ok {
 		return ErrChannelIsClosed
 	}
-	inValue, inType := getConcreteReflectValueAndType(firstValue) // Get the concrete type
+	inValue, inType, err := getConcreteReflectValueAndType(firstValue) // Get the concrete type
+	if err != nil {
+		return err
+	}
 	if err := ensureInInnerType(inType); err != nil {
 		return err
 	}
@@ -57,7 +60,10 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 		return err
 	}
 	for v := range c {
-		val, valType := getConcreteReflectValueAndType(v)
+		val, valType, err := getConcreteReflectValueAndType(v)
+		if err != nil {
+			return err
+		}
 		if err := ensureInInnerType(valType); err != nil {
 			return err
 		}
@@ -85,7 +91,10 @@ func writeFromChan(writer CSVWriter, c <-chan interface{}, omitHeaders bool) err
 }
 
 func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
-	inValue, inType := getConcreteReflectValueAndType(in) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	inValue, inType, err := getConcreteReflectValueAndType(in) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	if err != nil {
+		return err
+	}
 	if err := ensureInType(inType); err != nil {
 		return err
 	}

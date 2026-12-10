@@ -1,6 +1,7 @@
 package gocsv
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -267,12 +268,22 @@ func getConcreteContainerInnerType(in reflect.Type) (inInnerWasPointer bool, inI
 	return inInnerWasPointer, inInnerType
 }
 
-func getConcreteReflectValueAndType(in interface{}) (reflect.Value, reflect.Type) {
+// ErrNilValue is returned when an argument that must hold a value holds none:
+// a nil pointer, or an interface with nothing in it.
+var ErrNilValue = errors.New("nil value")
+
+func getConcreteReflectValueAndType(in interface{}) (reflect.Value, reflect.Type, error) {
 	value := reflect.ValueOf(in)
 	if value.Kind() == reflect.Ptr {
+		if value.IsNil() {
+			return reflect.Value{}, nil, fmt.Errorf("%w: %T", ErrNilValue, in)
+		}
 		value = value.Elem()
 	}
-	return value, value.Type()
+	if !value.IsValid() {
+		return reflect.Value{}, nil, fmt.Errorf("%w: %T", ErrNilValue, in)
+	}
+	return value, value.Type(), nil
 }
 
 var errorInterface = reflect.TypeOf((*error)(nil)).Elem()
