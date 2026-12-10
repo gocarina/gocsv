@@ -280,7 +280,10 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	if len(header) != 2 {
 		return fmt.Errorf("maps can only be created for csv of two columns")
 	}
-	outValue, outType := getConcreteReflectValueAndType(out)
+	outValue, outType, err := getConcreteReflectValueAndType(out)
+	if err != nil {
+		return err
+	}
 	if outType.Kind() != reflect.Map {
 		return fmt.Errorf("cannot use " + outType.String() + ", only map supported")
 	}
