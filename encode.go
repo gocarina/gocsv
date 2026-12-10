@@ -98,7 +98,10 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 }
 
 func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
-	inValue, inType := getConcreteReflectValueAndType(in) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	inValue, inType, err := getConcreteReflectValueAndType(in) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	if err != nil {
+		return err
+	}
 	if err := ensureInType(inType); err != nil {
 		return err
 	}

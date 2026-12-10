@@ -145,7 +145,10 @@ func readTo(decoder Decoder, out interface{}) error {
 }
 
 func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interface{}) error {
-	outValue, outType := getConcreteReflectValueAndType(out) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	outValue, outType, err := getConcreteReflectValueAndType(out) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	if err != nil {
+		return err
+	}
 	if err := ensureOutType(outType); err != nil {
 		return err
 	}
@@ -247,7 +250,10 @@ func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interf
 }
 
 func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) error {
-	outValue, outType := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer)
+	outValue, outType, err := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer)
+	if err != nil {
+		return err
+	}
 	if outType.Kind() != reflect.Chan {
 		return fmt.Errorf("cannot use %v with type %s, only channel supported", c, outType)
 	}
@@ -354,7 +360,10 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 }
 
 func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
-	outValue, outType := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	outValue, outType, err := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	if err != nil {
+		return err
+	}
 	if err := ensureOutType(outType); err != nil {
 		return err
 	}
@@ -401,7 +410,10 @@ func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
 }
 
 func readToWithoutHeaders(decoder Decoder, out interface{}) error {
-	outValue, outType := getConcreteReflectValueAndType(out) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	outValue, outType, err := getConcreteReflectValueAndType(out) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	if err != nil {
+		return err
+	}
 	if err := ensureOutType(outType); err != nil {
 		return err
 	}
