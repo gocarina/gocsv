@@ -241,6 +241,16 @@ func isOnlyTextUnmarshaler(t reflect.Type) bool {
 		!t.Implements(reflect.TypeOf((*TypeUnmarshaller)(nil)).Elem())
 }
 
+// builtinKind returns the kind of an unnamed builtin type, and Invalid for
+// named types so they try their (un)marshal methods first. Avoids boxing
+// the field through Interface() for every cell.
+func builtinKind(field reflect.Value) reflect.Kind {
+	if field.Type().PkgPath() != "" {
+		return reflect.Invalid
+	}
+	return field.Kind()
+}
+
 func setField(field reflect.Value, value string, omitEmpty bool) error {
 	if field.Kind() == reflect.Ptr {
 		if omitEmpty && value == "" {
@@ -264,20 +274,20 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 		return nil
 	}
 
-	switch field.Interface().(type) {
-	case string:
+	switch builtinKind(field) {
+	case reflect.String:
 		s, err := toString(value)
 		if err != nil {
 			return err
 		}
 		field.SetString(s)
-	case bool:
+	case reflect.Bool:
 		b, err := toBool(value)
 		if err != nil {
 			return err
 		}
 		field.SetBool(b)
-	case int, int8, int16, int32, int64:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		i, err := toInt(value)
 		if err != nil {
 			return err
@@ -286,7 +296,7 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 			return &strconv.NumError{Func: "ParseInt", Num: value, Err: strconv.ErrRange}
 		}
 		field.SetInt(i)
-	case uint, uint8, uint16, uint32, uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		ui, err := toUint(value)
 		if err != nil {
 			return err
@@ -295,7 +305,7 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 			return &strconv.NumError{Func: "ParseUint", Num: value, Err: strconv.ErrRange}
 		}
 		field.SetUint(ui)
-	case float32, float64:
+	case reflect.Float32, reflect.Float64:
 		f, err := toFloatBits(value, field.Type().Bits())
 		if err != nil {
 			return err
@@ -379,25 +389,25 @@ func getFieldAsString(field reflect.Value) (str string, err error) {
 		return getFieldAsString(field.Elem())
 	default:
 		// Check if field is go native type
-		switch field.Interface().(type) {
-		case string:
+		switch builtinKind(field) {
+		case reflect.String:
 			return field.String(), nil
-		case bool:
+		case reflect.Bool:
 			if field.Bool() {
 				return "true", nil
 			} else {
 				return "false", nil
 			}
-		case int, int8, int16, int32, int64:
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 			return strconv.FormatInt(field.Int(), 10), nil
-		case uint, uint8, uint16, uint32, uint64:
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 			return strconv.FormatUint(field.Uint(), 10), nil
-		case float32:
+		case reflect.Float32:
 			str, err = toString(float32(field.Float()))
 			if err != nil {
 				return str, err
 			}
-		case float64:
+		case reflect.Float64:
 			str, err = toString(field.Float())
 			if err != nil {
 				return str, err
