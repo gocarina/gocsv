@@ -112,3 +112,52 @@ func TestPointerRowHookErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestPointerRowHookErrorHandler(t *testing.T) {
+	const input = "value,extra,last\none,invalid,x\ntwo,y,z\n"
+	for _, tc := range []struct {
+		name string
+		run  func(ErrorHandler) ([]pointerHookRow, error)
+	}{
+		{"slice", func(h ErrorHandler) ([]pointerHookRow, error) {
+			var rows []pointerHookRow
+			err := UnmarshalWithErrorHandler(strings.NewReader(input), h, &rows)
+			return rows, err
+		}},
+		{"channel", func(h ErrorHandler) ([]pointerHookRow, error) {
+			ch := make(chan *pointerHookRow, 2)
+			err := UnmarshalToChanWithErrorHandler(strings.NewReader(input), h, ch)
+			var rows []pointerHookRow
+			for row := range ch {
+				rows = append(rows, *row)
+			}
+			return rows, err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, proceed := range []bool{true, false} {
+				var calls int
+				rows, err := tc.run(func(pe *csv.ParseError) bool {
+					calls++
+					if pe.Line != 2 || pe.Column != 2 || !errors.Is(pe, errPointerHook) {
+						t.Fatalf("unexpected hook error: %v", pe)
+					}
+					return proceed
+				})
+				if calls != 1 {
+					t.Fatalf("handler called %d times, want 1", calls)
+				}
+				if !proceed {
+					if !errors.Is(err, errPointerHook) {
+						t.Fatalf("expected hook error, got %v", err)
+					}
+					continue
+				}
+				want := []pointerHookRow{{"value=ONE;last=X;"}, {"value=TWO;extra=Y;last=Z;"}}
+				if err != nil || !reflect.DeepEqual(rows, want) {
+					t.Fatalf("got %#v, %v, want %#v, nil", rows, err, want)
+				}
+			}
+		})
+	}
+}
