@@ -1,7 +1,9 @@
 package gocsv
 
 import (
+	"encoding/csv"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +53,52 @@ func TestSetHeaderNormalizerWhileUnmarshaling(t *testing.T) {
 			}
 			if len(rows) != 1 || rows[0].ID != "1" || rows[0].Name != "foo" {
 				t.Errorf("unexpected rows: %+v", rows)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestSetCSVReaderWhileUnmarshaling(t *testing.T) {
+	defer SetCSVReader(DefaultCSVReader)
+
+	commaReader := func(in io.Reader) CSVReader {
+		r := csv.NewReader(in)
+		r.Comma = ','
+		return r
+	}
+	tabReader := func(in io.Reader) CSVReader {
+		r := csv.NewReader(in)
+		r.Comma = '\t'
+		return r
+	}
+
+	type row struct {
+		Name string `csv:"name"`
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				SetCSVReader(commaReader)
+				SetCSVReader(tabReader)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				var rows []row
+				if err := UnmarshalString("name\nfoo\n", &rows); err != nil {
+					t.Error(err)
+					return
+				}
+				if len(rows) != 1 || rows[0].Name != "foo" {
+					t.Errorf("unexpected rows: %+v", rows)
+					return
+				}
 			}
 		}()
 	}
