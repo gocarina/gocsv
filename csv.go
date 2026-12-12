@@ -115,6 +115,7 @@ func getCSVWriter(out io.Writer) *SafeCSVWriter {
 // CSVReader used to parse CSV
 
 var selfCSVReader = DefaultCSVReader
+var selfCSVReaderMutex sync.RWMutex
 
 // DefaultCSVReader is the default CSV reader used to parse CSV (cf. csv.NewReader)
 func DefaultCSVReader(in io.Reader) CSVReader {
@@ -130,12 +131,23 @@ func LazyCSVReader(in io.Reader) CSVReader {
 }
 
 // SetCSVReader sets the CSV reader used to parse CSV.
+// It is safe to call while other goroutines decode, but each decode uses whichever
+// reader is set when it starts. To parse files with different settings at the same
+// time, pass a reader configured for each file to UnmarshalCSV instead.
 func SetCSVReader(csvReader func(io.Reader) CSVReader) {
+	selfCSVReaderMutex.Lock()
+	defer selfCSVReaderMutex.Unlock()
 	selfCSVReader = csvReader
 }
 
+func currentCSVReader() func(io.Reader) CSVReader {
+	selfCSVReaderMutex.RLock()
+	defer selfCSVReaderMutex.RUnlock()
+	return selfCSVReader
+}
+
 func getCSVReader(in io.Reader) CSVReader {
-	return selfCSVReader(in)
+	return currentCSVReader()(in)
 }
 
 // --------------------------------------------------------------------------

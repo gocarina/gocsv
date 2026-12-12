@@ -9,7 +9,7 @@ import (
 )
 
 func TestTwoColumnMapsRecordWidth(t *testing.T) {
-	originalReader := selfCSVReader
+	originalReader := currentCSVReader()
 	defer SetCSVReader(originalReader)
 	SetCSVReader(func(in io.Reader) CSVReader {
 		r := csv.NewReader(in)
