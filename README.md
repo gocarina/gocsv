@@ -91,20 +91,21 @@ func main() {
 Customizable Converters
 ---
 
+The date type below uses the same eight-digit layout for CSV and for display.
+GoCSV checks `MarshalCSV` before the `MarshalText` method inherited from `time.Time`.
+
 ```go
 
 type DateTime struct {
 	time.Time
 }
 
-// Convert the internal date as CSV string
-func (date *DateTime) MarshalCSV() (string, error) {
-	return date.Time.Format("20060102"), nil
+func (date DateTime) String() string {
+	return date.Time.Format("20060102")
 }
 
-// You could also use the standard Stringer interface 
-func (date *DateTime) String() (string) {
-	return date.String() // Redundant, just for example
+func (date DateTime) MarshalCSV() (string, error) {
+	return date.String(), nil
 }
 
 // Convert the CSV string as internal date
