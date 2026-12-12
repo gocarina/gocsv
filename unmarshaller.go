@@ -127,10 +127,11 @@ func (um *Unmarshaller) unmarshalRow(row []string, unmatched map[string]string) 
 
 // RenormalizeHeaders will remap the header names based on the headerNormalizer.
 // This can be used to map a CSV to a struct where the CSV header names do not match in the file but a mapping is known
+// If validation fails, the existing headers and field mapping remain in use.
 func (um *Unmarshaller) RenormalizeHeaders(headerNormalizer func([]string) []string) error {
 	headers := um.Headers
 	if headerNormalizer != nil {
-		headers = headerNormalizer(headers)
+		headers = headerNormalizer(append([]string(nil), headers...))
 	}
 	err := validate(um, um.out, headers)
 	if err != nil {
