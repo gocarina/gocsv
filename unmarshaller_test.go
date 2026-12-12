@@ -3,6 +3,7 @@ package gocsv
 import (
 	"bytes"
 	"encoding/csv"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -176,5 +177,31 @@ func TestUnmarshallerDefaultValues(t *testing.T) {
 	want := sample{Name: "alice", Qty: 42, Tier: "basic"}
 	if got != want {
 		t.Errorf("expected %+v, got %+v", want, got)
+	}
+}
+
+func TestUnmarshallerFailIfUnmatchedStructTags(t *testing.T) {
+	type sample struct {
+		Name string `csv:"name"`
+		Qty  int    `csv:"qty"`
+	}
+
+	previous := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	defer func() { FailIfUnmatchedStructTags = previous }()
+
+	// readTo and readEach already return ErrUnmatchedStructTags for this header.
+	_, err := NewUnmarshaller(csv.NewReader(strings.NewReader("name\nalice\n")), sample{})
+	if !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Errorf("header missing the qty column: got err=%v, want ErrUnmatchedStructTags", err)
+	}
+
+	if _, err := NewUnmarshaller(csv.NewReader(strings.NewReader("name,qty\nalice,1\n")), sample{}); err != nil {
+		t.Errorf("header carrying every tag: got err=%v, want nil", err)
+	}
+
+	FailIfUnmatchedStructTags = false
+	if _, err := NewUnmarshaller(csv.NewReader(strings.NewReader("name\nalice\n")), sample{}); err != nil {
+		t.Errorf("flag off: got err=%v, want nil", err)
 	}
 }

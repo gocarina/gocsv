@@ -84,6 +84,11 @@ func validate(um *Unmarshaller, s interface{}, headers []string) error {
 		}
 	}
 
+	if FailIfUnmatchedStructTags {
+		if err := maybeMissingStructFields(structInfo.Fields, headers); err != nil {
+			return err
+		}
+	}
 	if FailIfDoubleHeaderNames {
 		if err := maybeDoubleHeaderNames(headers); err != nil {
 			return err
