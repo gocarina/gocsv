@@ -178,7 +178,9 @@ func MarshalBytesWithoutHeaders(in interface{}) (out []byte, err error) {
 	return bufferString.Bytes(), nil
 }
 
-// Marshal returns the CSV in writer from the interface.
+// Marshal writes the rows in a slice or array to out.
+// A slice or array of interface values must be non-empty. Its rows must be
+// structs or pointers to structs with the same CSV columns in the same order.
 func Marshal(in interface{}, out io.Writer) (err error) {
 	writer := getCSVWriter(out)
 	return writeTo(writer, in, false)
