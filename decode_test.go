@@ -43,6 +43,41 @@ func TestUnmarshalUnsignedDecimals(t *testing.T) {
 	}
 }
 
+func TestUnmarshalSignedDecimals(t *testing.T) {
+	testCases := []struct {
+		input string
+		want  int64
+		err   error
+	}{
+		{"1.5e3", 1500, nil},
+		{"-2.5E2", -250, nil},
+		{".5", 0, nil},
+		{"-.5", 0, nil},
+		{"+.5", 0, nil},
+		{"-1.9", -1, nil},
+		{"9007199254740993.0", 9007199254740993, nil},
+		{"9223372036854775807.9", 9223372036854775807, nil},
+		{"-9223372036854775808.9", -9223372036854775808, nil},
+		{"9.3e18", 0, strconv.ErrRange},
+		{"1.0e400", 0, strconv.ErrRange},
+		{"0x1.8p1", 0, strconv.ErrSyntax},
+	}
+	for _, test := range testCases {
+		t.Run(test.input, func(t *testing.T) {
+			var rows []struct {
+				Value int64 `csv:"value"`
+			}
+			err := UnmarshalString("value\n"+test.input+"\n", &rows)
+			if !errors.Is(err, test.err) {
+				t.Fatalf("UnmarshalString returned %v, want %v", err, test.err)
+			}
+			if err == nil && (len(rows) != 1 || rows[0].Value != test.want) {
+				t.Fatalf("UnmarshalString returned %+v, want %d", rows, test.want)
+			}
+		})
+	}
+}
+
 func TestUnmarshalTruncatesReusedSlice(t *testing.T) {
 	type row struct {
 		Name  string `csv:"name"`
