@@ -154,6 +154,39 @@ c,d,e
 	}
 }
 
+func TestUnmarshallerFailedHeaderRemapPreservesMapping(t *testing.T) {
+	previous := FailIfDoubleHeaderNames
+	FailIfDoubleHeaderNames = true
+	t.Cleanup(func() { FailIfDoubleHeaderNames = previous })
+
+	type sample struct {
+		Known string `csv:"known"`
+	}
+	const input = "known,extra\nfirst,second\n"
+	um, err := NewUnmarshaller(csv.NewReader(strings.NewReader(input)), sample{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = um.RenormalizeHeaders(func(headers []string) []string {
+		headers[1] = headers[0]
+		return headers
+	})
+	if err == nil {
+		t.Fatal("expected a duplicate header error")
+	}
+	if got := strings.Join(um.Headers, ","); got != "known,extra" {
+		t.Errorf("headers after rejected remap = %q, want known,extra", got)
+	}
+	row, unmatched, err := um.ReadUnmatched()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row != (sample{Known: "first"}) || len(unmatched) != 1 || unmatched["extra"] != "second" {
+		t.Fatalf("ReadUnmatched returned %#v and %#v", row, unmatched)
+	}
+}
+
 func TestUnmarshallerDefaultValues(t *testing.T) {
 	type sample struct {
 		Name string `csv:"name"`
