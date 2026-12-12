@@ -130,6 +130,23 @@ func toInt(in interface{}) (int64, error) {
 		if s == "" {
 			return 0, nil
 		}
+		if strings.Contains(s, ".") {
+			// Truncate a decimal such as "1.5e3" or ".5" as a number, keeping
+			// every int64 bit. ParseFloat bounds the exponent first.
+			_, err := strconv.ParseFloat(s, 64)
+			if numErr, ok := err.(*strconv.NumError); ok && numErr.Err == strconv.ErrRange {
+				return 0, &strconv.NumError{Func: "ParseInt", Num: s, Err: strconv.ErrRange}
+			}
+			if err == nil {
+				if f, _, err := big.ParseFloat(s, 10, 64, big.ToZero); err == nil {
+					i, _ := f.Int(nil)
+					if !i.IsInt64() {
+						return 0, &strconv.NumError{Func: "ParseInt", Num: s, Err: strconv.ErrRange}
+					}
+					return i.Int64(), nil
+				}
+			}
+		}
 		out := strings.SplitN(s, ".", 2)
 		// base 10, not 0: a CSV field is data, not a Go literal
 		return strconv.ParseInt(out[0], 10, 64)
