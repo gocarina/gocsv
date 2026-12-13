@@ -19,6 +19,9 @@ type Unmarshaller struct {
 
 // NewUnmarshaller creates an unmarshaller from a csv.Reader and a struct.
 func NewUnmarshaller(reader *csv.Reader, out interface{}) (*Unmarshaller, error) {
+	if out == nil {
+		return nil, fmt.Errorf("%w: %T", ErrNilValue, out)
+	}
 	headers, err := reader.Read()
 	if err != nil {
 		return nil, err
