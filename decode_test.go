@@ -1877,3 +1877,24 @@ func TestUnmarshalInterfaceField(t *testing.T) {
 		t.Fatalf("got %#v, want %#v", output, want)
 	}
 }
+
+func TestCSVToMapsWithReusedRecords(t *testing.T) {
+	defer SetCSVReader(currentCSVReader())
+	SetCSVReader(func(in io.Reader) CSVReader {
+		r := csv.NewReader(in)
+		r.ReuseRecord = true
+		return r
+	})
+
+	got, err := CSVToMaps(strings.NewReader("name,city\nAda,London\nRome,Rome\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]string{
+		{"name": "Ada", "city": "London"},
+		{"name": "Rome", "city": "Rome"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CSVToMaps returned %#v, want %#v", got, want)
+	}
+}
