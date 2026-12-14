@@ -81,6 +81,13 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 				}
 			}
 		}
+		// Struct values from channels or interface containers are not
+		// addressable. Copy them so fields can use pointer-receiver marshal methods.
+		if val.Kind() == reflect.Struct && !val.CanAddr() {
+			addressable := reflect.New(val.Type()).Elem()
+			addressable.Set(val)
+			val = addressable
+		}
 		isPointer := val.Kind() == reflect.Ptr
 		for j, field := range info.Fields {
 			value, err := getInnerField(val, isPointer, field.IndexChain)
@@ -113,13 +120,6 @@ func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
 			}
 			row := inValue.Index(i).Elem()
 			i++
-			// A struct stored in an interface is not addressable. Give its fields
-			// the same pointer-receiver marshal methods as a typed slice element.
-			if row.Kind() == reflect.Struct {
-				addressable := reflect.New(row.Type())
-				addressable.Elem().Set(row)
-				row = addressable
-			}
 			return row, true
 		}
 		first, _ := next()
