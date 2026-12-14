@@ -1,6 +1,7 @@
 package gocsv
 
 import (
+	"encoding/csv"
 	"strings"
 	"testing"
 )
@@ -131,5 +132,81 @@ func Test_fieldInfo_matchesKey(t *testing.T) {
 				t.Errorf("matchesKey() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+type unexportedEmbeddedBase struct {
+	ID      int    `csv:"id"`
+	Country string `csv:"country"`
+	hidden  string
+}
+
+type unexportedEmbeddedRow struct {
+	unexportedEmbeddedBase
+	Name string `csv:"name"`
+}
+
+type unexportedEmbeddedPtrRow struct {
+	*unexportedEmbeddedBase
+	Name string `csv:"name"`
+}
+
+func TestUnexportedEmbeddedStructFieldsArePromoted(t *testing.T) {
+	rows := []unexportedEmbeddedRow{{unexportedEmbeddedBase{ID: 7, Country: "IN", hidden: "x"}, "a"}}
+	got, err := MarshalString(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "id,country,name\n7,IN,a\n"; got != want {
+		t.Fatalf("MarshalString got %q, want %q", got, want)
+	}
+
+	var decoded []unexportedEmbeddedRow
+	if err := UnmarshalString("id,country,name\n5,FR,b\n", &decoded); err != nil {
+		t.Fatal(err)
+	}
+	want := unexportedEmbeddedRow{unexportedEmbeddedBase{ID: 5, Country: "FR"}, "b"}
+	if len(decoded) != 1 || decoded[0] != want {
+		t.Fatalf("UnmarshalString got %+v, want [%+v]", decoded, want)
+	}
+
+	var withoutHeaders []unexportedEmbeddedRow
+	if err := UnmarshalCSVWithoutHeaders(csv.NewReader(strings.NewReader("5,FR,b\n")), &withoutHeaders); err != nil {
+		t.Fatal(err)
+	}
+	if len(withoutHeaders) != 1 || withoutHeaders[0] != want {
+		t.Fatalf("UnmarshalCSVWithoutHeaders got %+v, want [%+v]", withoutHeaders, want)
+	}
+
+	um, err := NewUnmarshaller(csv.NewReader(strings.NewReader("id,country,name\n5,FR,b\n")), unexportedEmbeddedRow{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(um.MismatchedHeaders) != 0 {
+		t.Fatalf("Unmarshaller did not match headers %v", um.MismatchedHeaders)
+	}
+	row, err := um.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.(unexportedEmbeddedRow) != want {
+		t.Fatalf("Unmarshaller.Read got %+v, want %+v", row, want)
+	}
+}
+
+func TestUnexportedEmbeddedStructPointerIsIgnored(t *testing.T) {
+	got, err := MarshalString([]unexportedEmbeddedPtrRow{{&unexportedEmbeddedBase{ID: 7}, "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name\na\n"; got != want {
+		t.Fatalf("MarshalString got %q, want %q", got, want)
+	}
+	var decoded []unexportedEmbeddedPtrRow
+	if err := UnmarshalString("id,name\n5,b\n", &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded) != 1 || decoded[0].unexportedEmbeddedBase != nil || decoded[0].Name != "b" {
+		t.Fatalf("UnmarshalString got %+v", decoded)
 	}
 }
