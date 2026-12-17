@@ -46,6 +46,10 @@ var FieldsCombiner = "."
 // or convert '-' to '_'.
 type Normalizer func(string) string
 
+// ErrorHandler decides whether to continue after a field conversion error.
+// Returning true continues with the next field in the same row. Changes made
+// by a custom unmarshaler before it returned the error are not rolled back.
+// Returning false stops decoding and returns the error.
 type ErrorHandler func(*csv.ParseError) bool
 
 // headerNormalization is the Normalizer in use together with the struct infos
@@ -111,6 +115,7 @@ func getCSVWriter(out io.Writer) *SafeCSVWriter {
 // CSVReader used to parse CSV
 
 var selfCSVReader = DefaultCSVReader
+var selfCSVReaderMutex sync.RWMutex
 
 // DefaultCSVReader is the default CSV reader used to parse CSV (cf. csv.NewReader)
 func DefaultCSVReader(in io.Reader) CSVReader {
@@ -126,12 +131,23 @@ func LazyCSVReader(in io.Reader) CSVReader {
 }
 
 // SetCSVReader sets the CSV reader used to parse CSV.
+// It is safe to call while other goroutines decode, but each decode uses whichever
+// reader is set when it starts. To parse files with different settings at the same
+// time, pass a reader configured for each file to UnmarshalCSV instead.
 func SetCSVReader(csvReader func(io.Reader) CSVReader) {
+	selfCSVReaderMutex.Lock()
+	defer selfCSVReaderMutex.Unlock()
 	selfCSVReader = csvReader
 }
 
+func currentCSVReader() func(io.Reader) CSVReader {
+	selfCSVReaderMutex.RLock()
+	defer selfCSVReaderMutex.RUnlock()
+	return selfCSVReader
+}
+
 func getCSVReader(in io.Reader) CSVReader {
-	return selfCSVReader(in)
+	return currentCSVReader()(in)
 }
 
 // --------------------------------------------------------------------------
@@ -178,7 +194,9 @@ func MarshalBytesWithoutHeaders(in interface{}) (out []byte, err error) {
 	return bufferString.Bytes(), nil
 }
 
-// Marshal returns the CSV in writer from the interface.
+// Marshal writes the rows in a slice or array to out.
+// A slice or array of interface values must be non-empty. Its rows must be
+// structs or pointers to structs with the same CSV columns in the same order.
 func Marshal(in interface{}, out io.Writer) (err error) {
 	writer := getCSVWriter(out)
 	return writeTo(writer, in, false)
@@ -191,11 +209,13 @@ func MarshalWithoutHeaders(in interface{}, out io.Writer) (err error) {
 }
 
 // MarshalChan returns the CSV read from the channel.
+// All rows must produce the same column names in the same order as the first row.
 func MarshalChan(c <-chan interface{}, out CSVWriter) error {
 	return writeFromChan(out, c, false)
 }
 
 // MarshalChanWithoutHeaders returns the CSV read from the channel.
+// The column names and order must match the first row, as in MarshalChan.
 func MarshalChanWithoutHeaders(c <-chan interface{}, out CSVWriter) error {
 	return writeFromChan(out, c, true)
 }
@@ -243,7 +263,10 @@ func Unmarshal(in io.Reader, out interface{}) error {
 	return readTo(newSimpleDecoderFromReader(in), out)
 }
 
-// Unmarshal parses the CSV from the reader in the interface.
+// UnmarshalWithErrorHandler decodes CSV records into a slice or array.
+// The decoder sizes the output slice before converting fields. If decoding
+// stops on a field error, only rows before the failing row have been stored.
+// Later entries may still contain values from a reused slice.
 func UnmarshalWithErrorHandler(in io.Reader, errHandle ErrorHandler, out interface{}) error {
 	return readToWithErrorHandler(newSimpleDecoderFromReader(in), errHandle, out)
 }
@@ -278,7 +301,10 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	if len(header) != 2 {
 		return fmt.Errorf("maps can only be created for csv of two columns")
 	}
-	outValue, outType := getConcreteReflectValueAndType(out)
+	outValue, outType, err := getConcreteReflectValueAndType(out)
+	if err != nil {
+		return err
+	}
 	if outType.Kind() != reflect.Map {
 		return fmt.Errorf("cannot use " + outType.String() + ", only map supported")
 	}
@@ -293,6 +319,9 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 			break
 		} else if err != nil {
 			return err
+		}
+		if len(line) != 2 {
+			return fmt.Errorf("maps can only be created for csv of two columns")
 		}
 		if err := setField(key, line[0], false); err != nil {
 			return err
@@ -579,6 +608,9 @@ func CSVToMap(in io.Reader) (map[string]string, error) {
 			break
 		} else if err != nil {
 			return nil, err
+		}
+		if len(line) != 2 {
+			return nil, fmt.Errorf("maps can only be created for csv of two columns")
 		}
 		m[line[0]] = line[1]
 	}

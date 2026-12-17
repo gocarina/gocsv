@@ -91,20 +91,21 @@ func main() {
 Customizable Converters
 ---
 
+The date type below uses the same eight-digit layout for CSV and for display.
+GoCSV checks `MarshalCSV` before the `MarshalText` method inherited from `time.Time`.
+
 ```go
 
 type DateTime struct {
 	time.Time
 }
 
-// Convert the internal date as CSV string
-func (date *DateTime) MarshalCSV() (string, error) {
-	return date.Time.Format("20060102"), nil
+func (date DateTime) String() string {
+	return date.Time.Format("20060102")
 }
 
-// You could also use the standard Stringer interface 
-func (date *DateTime) String() (string) {
-	return date.String() // Redundant, just for example
+func (date DateTime) MarshalCSV() (string, error) {
+	return date.String(), nil
 }
 
 // Convert the CSV string as internal date
@@ -178,6 +179,53 @@ approach requires changing the process-wide `SetCSVReader` configuration.
 
 For a CSV without a header row, use `UnmarshalToCallbackWithoutHeaders`.
 It maps columns by struct field order and calls the callback for the first record as well.
+
+Headers containing commas
+---
+
+Use a quoted header in the CSV and a different separator in the Go struct
+tags. Set `TagSeparator` once, before reading or writing any CSV. It changes
+the default writer's delimiter too, but it does not change the default
+reader's delimiter.
+
+To keep writing comma-delimited CSV, pass an explicit writer to `MarshalCSV`:
+
+```go
+package main
+
+import (
+	"encoding/csv"
+	"os"
+
+	"github.com/gocarina/gocsv"
+)
+
+func main() {
+	gocsv.TagSeparator = "#"
+
+	type row struct {
+		A string `csv:"a"`
+		B string `csv:"b,c"`
+	}
+
+	var rows []row
+	if err := gocsv.UnmarshalString("a,\"b,c\"\n1,2\n", &rows); err != nil {
+		panic(err)
+	}
+
+	writer := gocsv.NewSafeCSVWriter(csv.NewWriter(os.Stdout))
+	if err := gocsv.MarshalCSV(rows, writer); err != nil {
+		panic(err)
+	}
+}
+```
+
+This prints:
+
+```csv
+a,"b,c"
+1,2
+```
 
 Customizable CSV Reader / Writer
 ---
