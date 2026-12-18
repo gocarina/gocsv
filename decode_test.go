@@ -1957,3 +1957,33 @@ func TestUnmarshalArrayShorterThanTag(t *testing.T) {
 		}
 	}
 }
+
+// A struct field that carries a tag for another encoder and no csv tag is mapped
+// by its own name, so a file without that column says nothing about a csv tag the
+// caller got wrong. The unmatched-tag check used to fail on it, which made the
+// flag unusable on a struct that also feeds encoding/json.
+func Test_maybeMissingStructFields_ignoresFieldsTaggedForOtherEncoders(t *testing.T) {
+	type client struct {
+		ID     string `csv:"client_id"`
+		Name   string `csv:"client_name"`
+		Active string `json:"active_client"`
+	}
+
+	prev := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	defer func() { FailIfUnmatchedStructTags = prev }()
+
+	var rows []client
+	if err := UnmarshalString("client_id,client_name\n1,Sam\n", &rows); err != nil {
+		t.Fatalf("a field tagged only for another encoder should not fail the check: %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != "1" || rows[0].Name != "Sam" {
+		t.Fatalf("rows = %+v", rows)
+	}
+
+	// A csv tag with no matching column is still reported.
+	var bad []client
+	if err := UnmarshalString("client_id,client_nam\n1,Sam\n", &bad); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
+	}
+}
