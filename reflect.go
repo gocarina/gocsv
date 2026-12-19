@@ -124,7 +124,10 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 				currFieldInfo.keys = filteredTags
 			} else {
 				currFieldInfo.keys = []string{normalizeName(field.Name)}
-				currFieldInfo.otherTag = field.Tag != ""
+				// Only a field with no csv tag at all is skipped by the check: a
+				// csv tag, even an empty one, keeps the existing behaviour.
+				_, hasCSVTag := field.Tag.Lookup(TagName)
+				currFieldInfo.otherTag = field.Tag != "" && !hasCSVTag
 			}
 
 			if len(parentKeys) > 0 && currFieldInfo != nil && !currFieldInfo.inline {
