@@ -1986,4 +1986,14 @@ func Test_maybeMissingStructFields_ignoresFieldsTaggedForOtherEncoders(t *testin
 	if err := UnmarshalString("client_id,client_nam\n1,Sam\n", &bad); !errors.Is(err, ErrUnmatchedStructTags) {
 		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
 	}
+
+	// An empty csv tag is still a csv tag, so the field is reported as before.
+	type empty struct {
+		ID     string `csv:"client_id"`
+		Active string `csv:""`
+	}
+	var empties []empty
+	if err := UnmarshalString("client_id\n1\n", &empties); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for an empty csv tag, got %v", err)
+	}
 }
