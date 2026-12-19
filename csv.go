@@ -631,7 +631,11 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 			return nil, err
 		}
 		if header == nil {
-			header = record
+			// Readers may reuse the record slice on the next call to Read.
+			if record != nil {
+				header = make([]string, len(record))
+				copy(header, record)
+			}
 		} else {
 			dict := map[string]string{}
 			for i := range header {
