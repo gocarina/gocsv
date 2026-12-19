@@ -476,7 +476,10 @@ func unmarshalToCallback(in io.Reader, f interface{}, withoutHeaders bool) error
 // The func must look like func(Struct).
 func UnmarshalDecoderToCallback(in SimpleDecoder, f interface{}) error {
 	valueFunc := reflect.ValueOf(f)
-	t := reflect.TypeOf(f)
+	if valueFunc.Kind() != reflect.Func || valueFunc.IsNil() {
+		return fmt.Errorf("the given callback must be a non-nil function")
+	}
+	t := valueFunc.Type()
 	if t.NumIn() != 1 {
 		return fmt.Errorf("the given function must have exactly one parameter")
 	}
@@ -522,7 +525,10 @@ func UnmarshalStringToCallback(in string, c interface{}) (err error) {
 // The func must look like func(Struct) error.
 func UnmarshalToCallbackWithError(in io.Reader, f interface{}) error {
 	valueFunc := reflect.ValueOf(f)
-	t := reflect.TypeOf(f)
+	if valueFunc.Kind() != reflect.Func || valueFunc.IsNil() {
+		return fmt.Errorf("the given callback must be a non-nil function")
+	}
+	t := valueFunc.Type()
 	if t.NumIn() != 1 {
 		return fmt.Errorf("the given function must have exactly one parameter")
 	}

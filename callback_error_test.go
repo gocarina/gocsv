@@ -84,3 +84,19 @@ func TestCallbackPanicReachesCaller(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidCallbacks(t *testing.T) {
+	var withError func(callbackErrorRecord) error
+	var withoutError func(callbackErrorRecord)
+	for _, cb := range []interface{}{nil, "not a function", withError} {
+		if err := UnmarshalStringToCallbackWithError("value\nhello\n", cb); err == nil {
+			t.Errorf("expected an error for callback %T", cb)
+		}
+	}
+	for _, cb := range []interface{}{nil, "not a function", withoutError} {
+		decoder := NewSimpleDecoderFromCSVReader(DefaultCSVReader(strings.NewReader("value\nhello\n")))
+		if err := UnmarshalDecoderToCallback(decoder, cb); err == nil {
+			t.Errorf("expected an error for decoder callback %T", cb)
+		}
+	}
+}
