@@ -238,8 +238,13 @@ func UnmarshalFile(in *os.File, out interface{}) error {
 	return Unmarshal(in, out)
 }
 
-// UnmarshalMultipartFile parses the CSV from the multipart file in the interface.
+// UnmarshalMultipartFile parses CSV from a multipart file. It returns an error
+// wrapping ErrNilValue if in is nil or points to a nil interface.
+// To pass a multipart.File by value, call Unmarshal directly.
 func UnmarshalMultipartFile(in *multipart.File, out interface{}) error {
+	if in == nil || *in == nil {
+		return fmt.Errorf("%w: %T", ErrNilValue, in)
+	}
 	return Unmarshal(convertTo(in), out)
 }
 

@@ -4,10 +4,45 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"mime/multipart"
 	"strings"
 	"sync"
 	"testing"
 )
+
+type multipartTestFile struct{ *strings.Reader }
+
+func (multipartTestFile) Close() error { return nil }
+
+func TestUnmarshalMultipartFile(t *testing.T) {
+	var empty multipart.File
+	var file multipart.File = multipartTestFile{strings.NewReader("name\nalice\n")}
+	for _, tc := range []struct {
+		name    string
+		in      *multipart.File
+		wantErr error
+	}{
+		{"nil pointer", nil, ErrNilValue},
+		{"nil interface", &empty, ErrNilValue},
+		{"valid file", &file, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rows []struct {
+				Name string `csv:"name"`
+			}
+			var err error
+			if p := recoverValue(func() { err = UnmarshalMultipartFile(tc.in, &rows) }); p != nil {
+				t.Fatalf("UnmarshalMultipartFile panicked: %v", p)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("got error %v, want %v", err, tc.wantErr)
+			}
+			if err == nil && (len(rows) != 1 || rows[0].Name != "alice") {
+				t.Fatalf("unexpected rows: %+v", rows)
+			}
+		})
+	}
+}
 
 func TestUnmarshalToCallback_ReaderError(t *testing.T) {
 	type Dummy struct{}
