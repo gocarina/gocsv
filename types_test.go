@@ -89,7 +89,7 @@ func Benchmark_marshall_TypeMarshaller(b *testing.B) {
 	sample := sampleTypeUnmarshaller{"foo"}
 	val := reflect.ValueOf(&sample)
 	for n := 0; n < b.N; n++ {
-		_, err := marshall(val)
+		_, _, err := marshall(val)
 		if err != nil {
 			b.Fatalf("marshall error: %s", err.Error())
 		}
@@ -100,7 +100,7 @@ func Benchmark_marshall_TextMarshaller(b *testing.B) {
 	sample := sampleTextUnmarshaller{[]byte("foo")}
 	val := reflect.ValueOf(&sample)
 	for n := 0; n < b.N; n++ {
-		_, err := marshall(val)
+		_, _, err := marshall(val)
 		if err != nil {
 			b.Fatalf("marshall error: %s", err.Error())
 		}
@@ -111,7 +111,7 @@ func Benchmark_marshall_Stringer(b *testing.B) {
 	sample := sampleStringer("foo")
 	val := reflect.ValueOf(&sample)
 	for n := 0; n < b.N; n++ {
-		_, err := marshall(val)
+		_, _, err := marshall(val)
 		if err != nil {
 			b.Fatalf("marshall error: %s", err.Error())
 		}
