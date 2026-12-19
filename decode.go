@@ -71,6 +71,12 @@ func mismatchStructFields(structInfo []fieldInfo, headers []string) []string {
 	}
 
 	for _, info := range structInfo {
+		if info.otherTag {
+			// The field is mapped by its own name because it has no csv tag; the
+			// tag it does carry belongs to another encoder, so a missing header is
+			// not an unmatched csv tag.
+			continue
+		}
 		found := false
 		for _, key := range info.keys {
 			if _, ok := headerMap[key]; ok {
