@@ -22,6 +22,7 @@ type structInfo struct {
 // that defines Key as a tag
 type fieldInfo struct {
 	keys         []string
+	legacyKeys   []string
 	omitEmpty    bool
 	IndexChain   []int
 	defaultValue string
@@ -70,10 +71,41 @@ func getStructInfo(rType reflect.Type) *structInfo {
 	}
 
 	fieldsList, err := getFieldInfos(rType, []int{}, []string{}, make(map[reflect.Type]bool))
+	if err == nil && FieldsCombiner != "." {
+		mergeIndexedKeys(fieldsList)
+	}
 	stInfo = &structInfo{Fields: fieldsList, Err: err}
 	structInfos.Store(rType, stInfo)
 
 	return stInfo.(*structInfo)
+}
+
+// Keep complete indexed paths separate until all explicit columns are known.
+// A mixed path was never emitted by either version of the writer.
+func mergeIndexedKeys(fields []fieldInfo) {
+	explicit := make(map[string]bool)
+	for _, field := range fields {
+		if field.legacyKeys == nil {
+			for _, key := range field.keys {
+				explicit[key] = true
+			}
+		}
+	}
+	for i := range fields {
+		field := &fields[i]
+		if field.legacyKeys == nil {
+			continue
+		}
+		field.keys = append(field.keys, field.legacyKeys...)
+		for _, key := range field.keys {
+			if explicit[key] {
+				// Keep the original mapping, including duplicate header order.
+				field.keys = field.legacyKeys
+				break
+			}
+		}
+		field.legacyKeys = nil
+	}
 }
 
 func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []string, ancestors map[reflect.Type]bool) ([]fieldInfo, error) {
@@ -193,8 +225,19 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 							// create cartesian product of keys
 							// eg: array field keys x struct field keys
 							for _, akey := range currFieldInfo.keys {
+								indexedKey := fmt.Sprintf("%s[%d]", akey, idx)
 								for _, fkey := range childFieldInfo.keys {
-									arrayFieldInfo.keys = append(arrayFieldInfo.keys, normalizeName(fmt.Sprintf("%s[%d].%s", akey, idx, fkey)))
+									arrayFieldInfo.keys = append(arrayFieldInfo.keys, normalizeName(indexedKey+FieldsCombiner+fkey))
+								}
+								if FieldsCombiner != "." {
+									// Older writers joined every indexed field with a dot.
+									legacy := childFieldInfo.legacyKeys
+									if legacy == nil {
+										legacy = childFieldInfo.keys
+									}
+									for _, fkey := range legacy {
+										arrayFieldInfo.legacyKeys = append(arrayFieldInfo.legacyKeys, normalizeName(indexedKey+"."+fkey))
+									}
 								}
 							}
 
