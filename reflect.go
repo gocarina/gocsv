@@ -88,7 +88,12 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 	for i := 0; i < fieldsCount; i++ {
 		field := rType.Field(i)
 		if field.PkgPath != "" {
-			continue
+			// As in encoding/json, the exported fields of an embedded struct of
+			// an unexported type are promoted. An embedded pointer to such a
+			// struct can't be allocated when decoding, so it stays ignored.
+			if !field.Anonymous || field.Type.Kind() != reflect.Struct {
+				continue
+			}
 		}
 
 		var cpy = make([]int, len(parentIndexChain))
