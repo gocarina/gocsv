@@ -25,6 +25,11 @@ func TestUnmarshalUnsignedDecimals(t *testing.T) {
 		{"1.0e-9999999999999999999", 0, nil},
 		{"18446744073709551616.0", 0, strconv.ErrRange},
 		{"-1.0", 0, strconv.ErrRange},
+		{"1e3", 1000, nil},
+		{"2E2", 200, nil},
+		{"1e-3", 0, nil},
+		{"-1e3", 0, strconv.ErrRange},
+		{"1e30", 0, strconv.ErrRange},
 		{"0b1.1", 0, strconv.ErrSyntax},
 	}
 	for _, test := range testCases {
@@ -60,6 +65,10 @@ func TestUnmarshalSignedDecimals(t *testing.T) {
 		{"-9223372036854775808.9", -9223372036854775808, nil},
 		{"9.3e18", 0, strconv.ErrRange},
 		{"1.0e400", 0, strconv.ErrRange},
+		{"1e3", 1000, nil},
+		{"-2E2", -200, nil},
+		{"1e-3", 0, nil},
+		{"1e30", 0, strconv.ErrRange},
 		{"0x1.8p1", 0, strconv.ErrSyntax},
 	}
 	for _, test := range testCases {

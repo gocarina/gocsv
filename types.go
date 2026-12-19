@@ -130,7 +130,7 @@ func toInt(in interface{}) (int64, error) {
 		if s == "" {
 			return 0, nil
 		}
-		if strings.Contains(s, ".") {
+		if strings.ContainsAny(s, ".eE") {
 			// Truncate a decimal such as "1.5e3" or ".5" as a number, keeping
 			// every int64 bit. ParseFloat bounds the exponent first.
 			_, err := strconv.ParseFloat(s, 64)
@@ -176,7 +176,7 @@ func toUint(in interface{}) (uint64, error) {
 		}
 
 		// support the float input
-		if strings.Contains(s, ".") {
+		if strings.ContainsAny(s, ".eE") {
 			parsed, err := strconv.ParseFloat(s, 64)
 			if err != nil {
 				return 0, err
