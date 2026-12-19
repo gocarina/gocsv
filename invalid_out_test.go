@@ -3,6 +3,7 @@ package gocsv
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,56 @@ func TestUnmarshalNilOut(t *testing.T) {
 				t.Fatalf("err = %v, want ErrNilValue", err)
 			}
 		})
+	}
+}
+
+func TestUnmarshalChannelDestinations(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		unmarshal func(io.Reader, interface{}) error
+		input     string
+	}{
+		{"with headers", UnmarshalToChan, "a,b\n1,2\n"},
+		{"without headers", UnmarshalToChanWithoutHeaders, "1,2\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, dst := range []interface{}{[]invalidOutRow{}, [1]invalidOutRow{}, make(<-chan invalidOutRow, 1)} {
+				if err := tc.unmarshal(strings.NewReader(tc.input), dst); err == nil {
+					t.Errorf("expected error for %T", dst)
+				}
+			}
+
+			var nilChan chan invalidOutRow
+			if err := tc.unmarshal(strings.NewReader(""), nilChan); !errors.Is(err, ErrNilValue) {
+				t.Errorf("nil channel: got %v, want ErrNilValue", err)
+			}
+
+			rows := make(chan invalidOutRow, 1)
+			if err := tc.unmarshal(strings.NewReader(tc.input), (chan<- invalidOutRow)(rows)); err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || <-rows != (invalidOutRow{"1", "2"}) {
+				t.Error("expected one decoded row")
+			}
+			select {
+			case _, ok := <-rows:
+				if ok {
+					t.Error("unexpected extra row")
+				}
+			default:
+				t.Error("channel not closed")
+			}
+		})
+	}
+}
+
+func TestUnmarshalRejectsChannelForBatch(t *testing.T) {
+	rows := make(chan invalidOutRow, 1)
+	if err := UnmarshalString("a,b\n1,2\n", rows); err == nil {
+		t.Error("expected an error for a channel destination")
+	}
+	if err := UnmarshalWithoutHeaders(strings.NewReader("1,2\n"), rows); err == nil {
+		t.Error("expected an error for a channel destination without headers")
 	}
 }
 

@@ -256,8 +256,8 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 	if err != nil {
 		return err
 	}
-	if outType.Kind() != reflect.Chan {
-		return fmt.Errorf("cannot use %v with type %s, only channel supported", c, outType)
+	if err := ensureOutChannel(outValue); err != nil {
+		return err
 	}
 	defer outValue.Close()
 
@@ -364,11 +364,11 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 }
 
 func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
-	outValue, outType, err := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	outValue, outType, err := getConcreteReflectValueAndType(c)
 	if err != nil {
 		return err
 	}
-	if err := ensureOutType(outType); err != nil {
+	if err := ensureOutChannel(outValue); err != nil {
 		return err
 	}
 	defer outValue.Close()
@@ -464,14 +464,20 @@ func readToWithoutHeaders(decoder Decoder, out interface{}) error {
 	return nil
 }
 
+func ensureOutChannel(out reflect.Value) error {
+	if out.Kind() != reflect.Chan || out.Type().ChanDir() == reflect.RecvDir {
+		return fmt.Errorf("cannot use %s, only send-capable channels supported", out.Type())
+	}
+	if out.IsNil() {
+		return fmt.Errorf("%w: %s", ErrNilValue, out.Type())
+	}
+	return nil
+}
+
 // Check if the outType is an array or a slice
 func ensureOutType(outType reflect.Type) error {
 	switch outType.Kind() {
-	case reflect.Slice:
-		fallthrough
-	case reflect.Chan:
-		fallthrough
-	case reflect.Array:
+	case reflect.Slice, reflect.Array:
 		return nil
 	}
 	return fmt.Errorf("cannot use " + outType.String() + ", only slice or array supported")
