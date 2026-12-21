@@ -151,7 +151,25 @@ type unexportedEmbeddedPtrRow struct {
 	Name string `csv:"name"`
 }
 
+type unexportedEmbeddedDefaultRow struct {
+	unexportedEmbeddedBase
+	Name string `csv:"name"`
+}
+
+func TestUnexportedEmbeddedStructFieldsIgnoredByDefault(t *testing.T) {
+	got, err := MarshalString([]unexportedEmbeddedDefaultRow{{unexportedEmbeddedBase{ID: 7, Country: "IN"}, "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name\na\n"; got != want {
+		t.Fatalf("MarshalString got %q, want %q", got, want)
+	}
+}
+
 func TestUnexportedEmbeddedStructFieldsArePromoted(t *testing.T) {
+	PromoteUnexportedEmbeddedStructs = true
+	defer func() { PromoteUnexportedEmbeddedStructs = false }()
+
 	rows := []unexportedEmbeddedRow{{unexportedEmbeddedBase{ID: 7, Country: "IN", hidden: "x"}, "a"}}
 	got, err := MarshalString(rows)
 	if err != nil {
@@ -195,6 +213,9 @@ func TestUnexportedEmbeddedStructFieldsArePromoted(t *testing.T) {
 }
 
 func TestUnexportedEmbeddedStructPointerIsIgnored(t *testing.T) {
+	PromoteUnexportedEmbeddedStructs = true
+	defer func() { PromoteUnexportedEmbeddedStructs = false }()
+
 	got, err := MarshalString([]unexportedEmbeddedPtrRow{{&unexportedEmbeddedBase{ID: 7}, "a"}})
 	if err != nil {
 		t.Fatal(err)

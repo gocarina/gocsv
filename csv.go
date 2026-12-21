@@ -31,6 +31,12 @@ var FailIfDoubleHeaderNames = false
 // headers per their alignment in the struct definition.
 var ShouldAlignDuplicateHeadersWithStructFieldOrder = false
 
+// PromoteUnexportedEmbeddedStructs indicates whether the exported fields of an embedded struct
+// of an unexported type are mapped to CSV columns, as encoding/json does. It is off by default,
+// so existing output does not change. An embedded pointer to such a struct is always ignored.
+// Field mappings are cached per type, so set it before the first Marshal or Unmarshal.
+var PromoteUnexportedEmbeddedStructs = false
+
 // TagName defines key in the struct field's tag to scan
 var TagName = "csv"
 
