@@ -660,7 +660,7 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 
 // CSVToChanMaps parses the CSV from the reader and send a dictionary in the chan c, using the header row as the keys.
 func CSVToChanMaps(reader io.Reader, c chan<- map[string]string) error {
-	r := csv.NewReader(reader)
+	r := getCSVReader(reader)
 	var header []string
 	for {
 		record, err := r.Read()
@@ -671,8 +671,15 @@ func CSVToChanMaps(reader io.Reader, c chan<- map[string]string) error {
 			return err
 		}
 		if header == nil {
-			header = record
+			// Readers may reuse the record slice on the next call to Read.
+			if record != nil {
+				header = make([]string, len(record))
+				copy(header, record)
+			}
 		} else {
+			if len(record) != len(header) {
+				return fmt.Errorf("record has %d fields, header has %d fields", len(record), len(header))
+			}
 			dict := map[string]string{}
 			for i := range header {
 				dict[header[i]] = record[i]
