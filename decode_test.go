@@ -1907,3 +1907,31 @@ func TestCSVToMapsWithReusedRecords(t *testing.T) {
 		t.Fatalf("CSVToMaps returned %#v, want %#v", got, want)
 	}
 }
+
+func TestUnmarshalArrayShorterThanTag(t *testing.T) {
+	type item struct {
+		SKU string `csv:"sku"`
+	}
+	type record struct {
+		Values   [2]int  `csv:"values" csv[]:"3"`
+		Defaults [2]int  `csv:"defaults,default=7" csv[]:"3"`
+		Items    [1]item `csv:"items" csv[]:"2"`
+	}
+	want := []record{{Values: [2]int{1, 2}, Defaults: [2]int{3, 4}, Items: [1]item{{SKU: "a"}}}}
+
+	// Marshal leaves the columns past the end of the array empty.
+	data, err := MarshalString(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "values[0],values[1],values[2],defaults[0],defaults[1],items[0].sku,items[1].sku\n1,2,9,3,4,a,b\n"
+	for _, data := range []string{data, extra} {
+		var got []record
+		if err := UnmarshalString(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("UnmarshalString(%q) = %+v, want %+v", data, got, want)
+		}
+	}
+}
