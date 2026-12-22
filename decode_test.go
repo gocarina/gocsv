@@ -1620,6 +1620,45 @@ func TestUnmarshalCSVToMap(t *testing.T) {
 	}
 }
 
+func TestUnmarshalCSVToMapEmptyCell(t *testing.T) {
+	unmarshal := func(out interface{}) error {
+		return UnmarshalCSVToMap(csv.NewReader(strings.NewReader("name,value\na,\nb,1\n")), out)
+	}
+
+	var bools map[string]bool
+	if err := unmarshal(&bools); err != nil {
+		t.Fatal(err)
+	}
+	if want := (map[string]bool{"a": false, "b": true}); !reflect.DeepEqual(want, bools) {
+		t.Fatalf("expected %v, got %v", want, bools)
+	}
+
+	// Pointers behave as in struct fields: an empty bool is nil, an empty int is 0.
+	var boolPointers map[string]*bool
+	if err := unmarshal(&boolPointers); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	if want := (map[string]*bool{"a": nil, "b": &yes}); !reflect.DeepEqual(want, boolPointers) {
+		t.Fatalf("expected %v, got %v", want, boolPointers)
+	}
+
+	var intPointers map[string]*int
+	if err := unmarshal(&intPointers); err != nil {
+		t.Fatal(err)
+	}
+	zero, one := 0, 1
+	if want := (map[string]*int{"a": &zero, "b": &one}); !reflect.DeepEqual(want, intPointers) {
+		t.Fatalf("expected %v, got %v", want, intPointers)
+	}
+
+	// time.Time rejects an empty cell, also in a struct field.
+	var times map[string]time.Time
+	if err := unmarshal(&times); err == nil {
+		t.Fatal("expected an error for an empty time.Time")
+	}
+}
+
 func BenchmarkCSVToMap(b *testing.B) {
 	bufstring := bytes.NewBufferString(`foo,BAR
 4,Jose
