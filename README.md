@@ -162,6 +162,11 @@ type Bar struct {
 
 produces columns `a, b, x`.
 
+For a slice or array with a `csv[]` tag, elements that implement CSV or text
+marshaling use one column per index. For example, a `[]time.Time` field
+tagged `csv:"at" csv[]:"2"` uses `at[0]` and `at[1]`. Ordinary structs
+still expand into columns for their fields.
+
 Sanitizing values before decoding
 ---
 
