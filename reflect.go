@@ -162,13 +162,13 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 				arrayLength, _ = strconv.Atoi(arrayTag)
 			}
 
-			// slices or arrays of Struct get special handling
-			if field.Type.Elem().Kind() == reflect.Struct {
+			// Expand only structs that do not marshal as a single CSV cell.
+			if elem := field.Type.Elem(); elem.Kind() == reflect.Struct && !canMarshal(elem) {
 				// if no special csv[] tag was supplied, just include the field directly
 				if arrayLength == -1 {
 					fieldsList = append(fieldsList, *currFieldInfo)
 				} else {
-					fieldInfos, err := getFieldInfos(field.Type.Elem(), []int{}, []string{}, ancestors)
+					fieldInfos, err := getFieldInfos(elem, []int{}, []string{}, ancestors)
 					if err != nil {
 						return nil, err
 					}
@@ -203,7 +203,7 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 					}
 				}
 			} else if arrayLength > 0 {
-				// When the field is a slice/array of primitives, create a fieldInfo for each index
+				// Each element maps to one indexed column.
 				for idx := 0; idx < arrayLength; idx++ {
 					// copy index chain and append array index
 					var cpy2 = make([]int, len(indexChain))
