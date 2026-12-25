@@ -4,6 +4,7 @@ import (
 	"math"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type sampleTypeUnmarshaller struct {
@@ -255,5 +256,43 @@ func TestSetFieldRejectsInvalidAndUnexportedValues(t *testing.T) {
 	field = reflect.ValueOf(&row{}).Elem().Field(1)
 	if err := setField(field, "value", false); err == nil || err.Error() != "cannot set field of type *string" {
 		t.Fatalf("expected cannot set field of type *string, got %v", err)
+	}
+}
+
+func TestDurationRoundTrip(t *testing.T) {
+	type job struct {
+		Timeout time.Duration  `csv:"timeout"`
+		Delay   *time.Duration `csv:"delay"`
+	}
+	for _, d := range []time.Duration{
+		0, 5, 1500 * time.Millisecond, -time.Second, 90 * time.Minute, math.MaxInt64, math.MinInt64,
+	} {
+		out, err := MarshalString([]job{{Timeout: d, Delay: &d}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []job
+		if err := UnmarshalString(out, &got); err != nil {
+			t.Fatalf("%v: %v", d, err)
+		}
+		if len(got) != 1 || got[0].Timeout != d || *got[0].Delay != d {
+			t.Errorf("%v: read back %+v from %q", d, got, out)
+		}
+	}
+}
+
+func TestDurationWithoutUnit(t *testing.T) {
+	type job struct {
+		Timeout time.Duration `csv:"timeout"`
+	}
+	var got []job
+	if err := UnmarshalString("timeout\n1500000000\n", &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Timeout != 1500*time.Millisecond {
+		t.Errorf("expected nanoseconds, got %+v", got)
+	}
+	if err := UnmarshalString("timeout\n5 apples\n", &got); err == nil {
+		t.Error("expected an error")
 	}
 }
