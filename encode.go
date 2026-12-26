@@ -83,6 +83,15 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 		}
 		val = addressableRow(val)
 		isPointer := val.Kind() == reflect.Ptr
+		if isPointer && val.IsNil() {
+			// A nil row is a placeholder, not a row of empty values: write the
+			// empty record it has always written, so that a single-column row
+			// whose value is empty can be quoted without changing this one.
+			if err := writer.Write(nil); err != nil {
+				return err
+			}
+			continue
+		}
 		for j, field := range info.Fields {
 			value, err := getInnerField(val, isPointer, field.IndexChain)
 			if err != nil {
