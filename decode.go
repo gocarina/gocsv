@@ -548,6 +548,11 @@ func setInnerField(outInner *reflect.Value, outInnerWasPointer bool, index []int
 	if oi.Kind() == reflect.Slice || oi.Kind() == reflect.Array {
 		i := index[0]
 
+		// arrays cannot grow, ignore columns past the end like encoding/json does
+		if oi.Kind() == reflect.Array && i >= oi.Len() {
+			return nil
+		}
+
 		// grow slice when needed
 		if i >= oi.Cap() {
 			newcap := oi.Cap() + oi.Cap()/2
