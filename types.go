@@ -2,6 +2,7 @@ package gocsv
 
 import (
 	"encoding"
+	"errors"
 	"fmt"
 	"math/big"
 	"reflect"
@@ -350,7 +351,7 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 	default:
 		// Not a native type, check for unmarshal method
 		if err := unmarshall(field, value); err != nil {
-			if _, ok := err.(NoUnmarshalFuncError); !ok {
+			if err != errNoUnmarshalMethod {
 				return err
 			}
 			// A time.Duration is written with its String method, e.g. 1m30s. A number without
@@ -412,7 +413,7 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 					return err
 				}
 			default:
-				return err
+				return NoUnmarshalFuncError{field.Type()}
 			}
 		} else {
 			return nil
@@ -529,6 +530,10 @@ func canMarshal(t reflect.Type) bool {
 	return false
 }
 
+// A converter can itself return NoUnmarshalFuncError from a nested decode.
+// Only a failed method lookup should trigger the fallback by kind.
+var errNoUnmarshalMethod = errors.New("no unmarshal method")
+
 func unmarshall(field reflect.Value, value string) error {
 	dupField := field
 	unMarshallIt := func(finalField reflect.Value) error {
@@ -547,7 +552,7 @@ func unmarshall(field reflect.Value, value string) error {
 			}
 		}
 
-		return NoUnmarshalFuncError{field.Type()}
+		return errNoUnmarshalMethod
 	}
 	for dupField.Kind() == reflect.Interface || dupField.Kind() == reflect.Ptr {
 		if dupField.IsNil() {
@@ -560,7 +565,7 @@ func unmarshall(field reflect.Value, value string) error {
 	if dupField.CanAddr() {
 		return unMarshallIt(dupField.Addr())
 	}
-	return NoUnmarshalFuncError{field.Type()}
+	return errNoUnmarshalMethod
 }
 
 func marshall(field reflect.Value) (value string, ok bool, err error) {
