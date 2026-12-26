@@ -334,10 +334,10 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 		if len(line) != 2 {
 			return fmt.Errorf("maps can only be created for csv of two columns")
 		}
-		if err := setField(key, line[0], false); err != nil {
+		if err := setField(key.Elem(), line[0], false); err != nil {
 			return err
 		}
-		if err := setField(value, line[1], false); err != nil {
+		if err := setField(value.Elem(), line[1], false); err != nil {
 			return err
 		}
 		outValue.SetMapIndex(key.Elem(), value.Elem())
