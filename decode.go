@@ -72,22 +72,13 @@ func mismatchStructFields(structInfo []fieldInfo, headers []string) []string {
 // unmatched-tag check passes true; the report wants them.
 func unmatchedStructFields(structInfo []fieldInfo, headers []string, skipOtherTags bool) []string {
 	missing := make([]string, 0)
-	if len(structInfo) == 0 {
-		return missing
-	}
-
-	headerMap := make(map[string]struct{}, len(headers))
-	for idx := range headers {
-		headerMap[headers[idx]] = struct{}{}
-	}
-
 	for _, info := range structInfo {
 		if skipOtherTags && info.otherTag {
 			continue
 		}
 		found := false
-		for _, key := range info.keys {
-			if _, ok := headerMap[key]; ok {
+		for _, header := range headers {
+			if info.matchesKey(header) {
 				found = true
 				break
 			}
@@ -101,19 +92,15 @@ func unmatchedStructFields(structInfo []fieldInfo, headers []string, skipOtherTa
 
 func mismatchHeaderFields(structInfo []fieldInfo, headers []string) []string {
 	missing := make([]string, 0)
-	if len(headers) == 0 {
-		return missing
-	}
-
-	keyMap := make(map[string]struct{})
-	for _, info := range structInfo {
-		for _, key := range info.keys {
-			keyMap[key] = struct{}{}
-		}
-	}
-
 	for _, header := range headers {
-		if _, ok := keyMap[header]; !ok {
+		found := false
+		for _, info := range structInfo {
+			if info.matchesKey(header) {
+				found = true
+				break
+			}
+		}
+		if !found {
 			missing = append(missing, header)
 		}
 	}
@@ -307,8 +294,8 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 			}
 		}
 	}
-	if err := maybeMissingStructFields(outInnerStructInfo.Fields, headers); err != nil {
-		if FailIfUnmatchedStructTags {
+	if FailIfUnmatchedStructTags {
+		if err := maybeMissingStructFields(outInnerStructInfo.Fields, headers); err != nil {
 			return err
 		}
 	}
