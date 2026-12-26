@@ -27,6 +27,10 @@ type fieldInfo struct {
 	defaultValue string
 	partial      bool
 	inline       bool
+	// otherTag records a field that carries a tag of some other kind (json, yaml,
+	// db, ...) and no csv tag. Its key is the field name, so a header that does
+	// not carry it says nothing about a csv tag the caller got wrong.
+	otherTag bool
 }
 
 func (f fieldInfo) getFirstKey() string {
@@ -126,6 +130,10 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 				currFieldInfo.keys = filteredTags
 			} else {
 				currFieldInfo.keys = []string{normalizeName(field.Name)}
+				// Only a field with no csv tag at all is skipped by the check: a
+				// csv tag, even an empty one, keeps the existing behaviour.
+				_, hasCSVTag := field.Tag.Lookup(TagName)
+				currFieldInfo.otherTag = field.Tag != "" && !hasCSVTag
 			}
 
 			if len(parentKeys) > 0 && currFieldInfo != nil && !currFieldInfo.inline {
