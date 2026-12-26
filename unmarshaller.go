@@ -111,8 +111,25 @@ func (um *Unmarshaller) unmarshalRow(row []string, unmatched map[string]string) 
 		concreteOutType = concreteOutType.Elem()
 	}
 	outValue := createNewOutInner(isPointer, concreteOutType)
+	receiver := outValue
+	if !isPointer {
+		receiver = outValue.Addr()
+	}
+	hook, _ := receiver.Interface().(TypeUnmarshalCSVWithFields)
 	for j, csvColumnContent := range row {
-		if j < len(um.fieldInfoMap) && um.fieldInfoMap[j] != nil {
+		matched := j < len(um.fieldInfoMap) && um.fieldInfoMap[j] != nil
+		if !matched && unmatched != nil && j < len(um.Headers) {
+			unmatched[um.Headers[j]] = csvColumnContent
+		}
+		if hook != nil {
+			// Like readEach, pass every cell with a header, including unmatched ones.
+			if j >= len(um.Headers) {
+				break
+			}
+			if err := hook.UnmarshalCSVWithFields(um.Headers[j], csvColumnContent); err != nil {
+				return nil, fmt.Errorf("cannot unmarshal column %q: %w", um.Headers[j], err)
+			}
+		} else if matched {
 			fieldInfo := um.fieldInfoMap[j]
 			value := csvColumnContent
 			if value == "" {
@@ -121,8 +138,6 @@ func (um *Unmarshaller) unmarshalRow(row []string, unmatched map[string]string) 
 			if err := setInnerField(&outValue, isPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
 				return nil, fmt.Errorf("cannot assign field at %v to %s through index chain %v: %v", j, outValue.Type(), fieldInfo.IndexChain, err)
 			}
-		} else if unmatched != nil && j < len(um.Headers) {
-			unmatched[um.Headers[j]] = csvColumnContent
 		}
 	}
 	return outValue.Interface(), nil

@@ -84,6 +84,53 @@ func TestPointerRowHooks(t *testing.T) {
 	}
 }
 
+func TestUnmarshallerRowHook(t *testing.T) {
+	const input = "value,extra\none,\ntwo,y,unlabeled\n"
+	wantFirst := pointerHookRow{"value=ONE;extra=;"}
+	wantSecond := pointerHookRow{"value=TWO;extra=Y;"}
+	for _, tc := range []struct {
+		template, first, second interface{}
+	}{
+		{pointerHookRow{}, wantFirst, wantSecond},
+		{&pointerHookRow{}, &wantFirst, &wantSecond},
+	} {
+		reader := csv.NewReader(strings.NewReader(input))
+		reader.FieldsPerRecord = -1
+		um, err := NewUnmarshaller(reader, tc.template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := um.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, unmatched, err := um.ReadUnmatched()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(first, tc.first) || !reflect.DeepEqual(second, tc.second) {
+			t.Errorf("template %T: got %#v and %#v, want %#v and %#v", tc.template, first, second, tc.first, tc.second)
+		}
+		if !reflect.DeepEqual(unmatched, map[string]string{"extra": "y"}) {
+			t.Errorf("unexpected unmatched columns: %#v", unmatched)
+		}
+	}
+}
+
+func TestUnmarshallerRowHookError(t *testing.T) {
+	reader := csv.NewReader(strings.NewReader("value,extra\none,invalid\ntwo,y\n"))
+	um, err := NewUnmarshaller(reader, pointerHookRow{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, err := um.Read(); row != nil || !errors.Is(err, errPointerHook) {
+		t.Fatalf("expected hook error and no row, got %#v, %v", row, err)
+	}
+	if row, err := um.Read(); err != nil || row != (pointerHookRow{"value=TWO;extra=Y;"}) {
+		t.Fatalf("next row: got %#v, %v", row, err)
+	}
+}
+
 func TestPointerRowHookErrors(t *testing.T) {
 	const input = "value\ninvalid\n"
 	for _, tc := range []struct {
