@@ -98,3 +98,74 @@ func TestNestedAliasesRejectAccumulatedPrefixes(t *testing.T) {
 		})
 	}
 }
+
+func TestFieldsCombinerForIndexedStructs(t *testing.T) {
+	previous := gocsv.FieldsCombiner
+	gocsv.FieldsCombiner = "_"
+	defer func() { gocsv.FieldsCombiner = previous }()
+
+	type item struct {
+		SKU string `csv:"sku,id"`
+	}
+	type order struct {
+		Lines []item  `csv:"lines,items" csv[]:"1"`
+		Refs  [1]item `csv:"refs" csv[]:"1"`
+	}
+	want := []order{{Lines: []item{{"A"}}, Refs: [1]item{{"B"}}}}
+	const data = "A,B\n"
+	const header = "lines[0]_sku,refs[0]_sku\n"
+	if got, err := gocsv.MarshalString(want); err != nil || got != header+data {
+		t.Errorf("MarshalString = %q, %v; want %q", got, err, header+data)
+	}
+
+	for _, keys := range []string{header, "items[0]_id,refs[0]_id\n", "lines[0].sku,refs[0].sku\n"} {
+		var got []order
+		if err := gocsv.UnmarshalString(keys+data, &got); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("UnmarshalString(%q) = %+v, %v; want %+v", keys, got, err, want)
+		}
+	}
+}
+
+func TestIndexedKeysDoNotShadowExplicitColumns(t *testing.T) {
+	previous := gocsv.FieldsCombiner
+	gocsv.FieldsCombiner = "_"
+	defer func() { gocsv.FieldsCombiner = previous }()
+
+	type item struct {
+		SKU string `csv:"sku"`
+	}
+	type group struct {
+		Items [1]item `csv:"items" csv[]:"1"`
+	}
+	type row struct {
+		Groups [1]group `csv:"groups" csv[]:"1"`
+		Mixed  string   `csv:"groups[0].items[0]_sku"`
+	}
+	want := []row{{[1]group{{[1]item{{"A"}}}}, "B"}}
+	data, err := gocsv.MarshalString(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []row
+	if err := gocsv.UnmarshalString(data, &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("UnmarshalString(%q) = %+v, %v; want %+v", data, got, err, want)
+	}
+
+	type duplicate struct {
+		Items [1]item `csv:"items" csv[]:"1"`
+		Other string  `csv:"items[0].sku"`
+	}
+	reject := gocsv.FailIfDoubleHeaderNames
+	gocsv.FailIfDoubleHeaderNames = false
+	defer func() { gocsv.FailIfDoubleHeaderNames = reject }()
+	align := gocsv.ShouldAlignDuplicateHeadersWithStructFieldOrder
+	gocsv.ShouldAlignDuplicateHeadersWithStructFieldOrder = true
+	defer func() { gocsv.ShouldAlignDuplicateHeadersWithStructFieldOrder = align }()
+	var rows []duplicate
+	if err := gocsv.UnmarshalString("items[0].sku,items[0].sku\nA,B\n", &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Items[0].SKU != "A" || rows[0].Other != "B" {
+		t.Fatalf("expected both columns in order, got %+v", rows)
+	}
+}
