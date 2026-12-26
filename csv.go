@@ -649,7 +649,9 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 			}
 		} else {
 			dict := map[string]string{}
-			for i := range header {
+			// A custom reader may allow variable-width records. Only map
+			// columns that have both a header and a cell in this row.
+			for i := 0; i < len(header) && i < len(record); i++ {
 				dict[header[i]] = record[i]
 			}
 			rows = append(rows, dict)
