@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime/multipart"
 	"reflect"
+	"strings"
 )
 
 var (
@@ -126,10 +127,23 @@ func maybeDoubleHeaderNames(headers []string) error {
 	return nil
 }
 
+// utf8BOM is the byte order mark that Excel and other tools write at the start
+// of UTF-8 files. encoding/csv keeps it, so it ends up in the first header.
+const utf8BOM = "\uFEFF"
+
+// trimBOM removes a UTF-8 byte order mark from the start of the first header.
+func trimBOM(headers []string) {
+	if len(headers) > 0 {
+		headers[0] = strings.TrimPrefix(headers[0], utf8BOM)
+	}
+}
+
 // apply normalizer func to headers
 func normalizeHeaders(headers []string) []string {
 	out := make([]string, len(headers))
-	for i, h := range headers {
+	copy(out, headers)
+	trimBOM(out)
+	for i, h := range out {
 		out[i] = normalizeName(h)
 	}
 	return out
