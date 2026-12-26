@@ -539,45 +539,7 @@ func UnmarshalToCallbackWithError(in io.Reader, f interface{}) error {
 		return fmt.Errorf("the given function must only return error")
 	}
 
-	cerr := make(chan unmarshalResult)
-	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
-	go func() {
-		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: UnmarshalToChan(in, c.Interface())}
-	}()
-
-	var fErr error
-	for {
-		select {
-		case res := <-cerr:
-			if err := res.get(); err != nil {
-				return err
-			}
-			return fErr
-		default:
-		}
-		v, notClosed := c.Recv()
-		if !notClosed || v.Interface() == nil {
-			if err := (<-cerr).get(); err != nil {
-				fErr = err
-			}
-			break
-		}
-
-		// callback f has already returned an error, stop processing but keep draining the chan c
-		if fErr != nil {
-			continue
-		}
-
-		results := valueFunc.Call([]reflect.Value{v})
-
-		// If the callback f returns an error, stores it and returns it in future.
-		errValue := results[0].Interface()
-		if errValue != nil {
-			fErr = errValue.(error)
-		}
-	}
-	return fErr
+	return UnmarshalToCallback(in, f)
 }
 
 // UnmarshalBytesToCallbackWithError parses the CSV from the bytes and
