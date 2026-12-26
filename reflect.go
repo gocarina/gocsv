@@ -176,16 +176,17 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 				arrayLength, _ = strconv.Atoi(arrayTag)
 			}
 
-			// Expand only structs that do not marshal as a single CSV cell.
-			if elem := field.Type.Elem(); elem.Kind() == reflect.Struct && !canMarshal(elem) {
+			if elem := field.Type.Elem(); elem.Kind() == reflect.Struct {
 				// if no special csv[] tag was supplied, just include the field directly
 				if arrayLength == -1 {
 					fieldsList = append(fieldsList, *currFieldInfo)
-				} else {
-					fieldInfos, err := getFieldInfos(elem, []int{}, []string{}, ancestors)
-					if err != nil {
-						return nil, err
-					}
+					continue
+				}
+				fieldInfos, err := getFieldInfos(elem, []int{}, []string{}, ancestors)
+				if err != nil {
+					return nil, err
+				}
+				if len(fieldInfos) > 0 {
 					// When the field is a slice/array of structs, create a fieldInfo for each index and each field
 					for idx := 0; idx < arrayLength; idx++ {
 						// copy index chain and append array index
@@ -215,8 +216,17 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 							fieldsList = append(fieldsList, arrayFieldInfo)
 						}
 					}
+					continue
 				}
-			} else if arrayLength > 0 {
+
+				// Only fall back to a single cell when expansion yields no columns
+				// and the element can write its value. *T includes T's methods.
+				ptr := reflect.PtrTo(elem)
+				if arrayLength <= 0 || (!ptr.Implements(marshalerType) && !ptr.Implements(textMarshalerType)) {
+					continue
+				}
+			}
+			if arrayLength > 0 {
 				// Each element maps to one indexed column.
 				for idx := 0; idx < arrayLength; idx++ {
 					// copy index chain and append array index

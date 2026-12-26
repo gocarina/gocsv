@@ -264,3 +264,38 @@ func TestIndexedStructMarshalers(t *testing.T) {
 		t.Errorf("UnmarshalString got %#v, want %#v", decoded, rows)
 	}
 }
+
+type indexedMoney struct{ Amount, Currency string }
+
+func (m *indexedMoney) UnmarshalCSV(s string) error {
+	m.Amount = s
+	return nil
+}
+
+type indexedCode struct{ Value string }
+
+func (c indexedCode) MarshalCSV() (string, error) { return "code:" + c.Value, nil }
+
+type indexedDecodeOnly struct{}
+
+func (*indexedDecodeOnly) UnmarshalCSV(string) error { return nil }
+
+func TestIndexedStructPreservesExpandedColumns(t *testing.T) {
+	type order struct {
+		Prices []indexedMoney       `csv:"price" csv[]:"2"`
+		Codes  [1]indexedCode       `csv:"code" csv[]:"1"`
+		Empty  [1]indexedDecodeOnly `csv:"empty" csv[]:"1"`
+	}
+	rows := []order{{
+		Prices: []indexedMoney{{"10", "EUR"}, {"20", "USD"}},
+		Codes:  [1]indexedCode{{"abc"}},
+	}}
+	got, err := MarshalString(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "price[0].Amount,price[0].Currency,price[1].Amount,price[1].Currency,code[0].Value\n10,EUR,20,USD,abc\n"
+	if got != want {
+		t.Errorf("MarshalString got %q, want %q", got, want)
+	}
+}
