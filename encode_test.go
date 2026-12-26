@@ -922,3 +922,22 @@ func Test_writeTo_inline_nested_struct(t *testing.T) {
 		}
 	})
 }
+
+func TestMarshalArrayRowFieldMethods(t *testing.T) {
+	type item struct {
+		Price RenamedFloat64Unmarshaler `csv:"price"`
+	}
+	rows := [2]item{{1.4}, {2.5}}
+	for _, in := range []interface{}{rows, &rows, rows[:]} {
+		got, err := MarshalString(in)
+		if err != nil || got != "price\n\"1,4\"\n\"2,5\"\n" {
+			t.Errorf("MarshalString(%T) = %q, %v", in, got, err)
+		}
+	}
+
+	_, err := MarshalStringWithoutHeaders([1]item{{4.2}})
+	var fieldError MarshalError
+	if !errors.As(err, &fieldError) {
+		t.Fatalf("expected an error from the field marshaler, got %v", err)
+	}
+}
