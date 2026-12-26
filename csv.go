@@ -7,6 +7,7 @@
 package gocsv
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/csv"
 	"fmt"
@@ -98,7 +99,8 @@ var selfCSVWriterMutex sync.RWMutex
 
 // DefaultCSVWriter is the default SafeCSVWriter used to format CSV (cf. csv.NewWriter)
 func DefaultCSVWriter(out io.Writer) *SafeCSVWriter {
-	writer := newSafeCSVWriterFor(csv.NewWriter(out), out)
+	buf := bufio.NewWriter(out)
+	writer := newSafeCSVWriterFor(csv.NewWriter(buf), buf)
 
 	// As only one rune can be defined as a CSV separator, we are going to trim
 	// the custom tag separator and use the first rune.

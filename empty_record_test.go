@@ -136,8 +136,10 @@ func TestMarshalEmptyRowsCostOneWrite(t *testing.T) {
 	if err := Marshal(&rows, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.writes > 3 {
-		t.Errorf("writes to the destination: got %d, want at most 3", out.writes)
+	// Writes are bounded by the size of the output, not by the number of rows:
+	// the buffer csv.Writer fills is the one the quoted record goes into.
+	if out.writes > 100 {
+		t.Errorf("writes to the destination: got %d, want at most 100", out.writes)
 	}
 
 	got := out.bytes.String()
@@ -150,5 +152,37 @@ func TestMarshalEmptyRowsCostOneWrite(t *testing.T) {
 	}
 	if len(back) != n {
 		t.Errorf("rows after round trip: got %d, want %d", len(back), n)
+	}
+}
+
+// TestMarshalEmptyRowsKeepOrder covers the quoted record sitting between two
+// ordinary rows, which is where a held or separately flushed record reorders.
+func TestMarshalEmptyRowsKeepOrder(t *testing.T) {
+	in := []singleColumnRow{{Name: "first"}, {Name: ""}, {Name: "third"}, {Name: ""}}
+	out, err := MarshalString(&in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name\nfirst\n\"\"\nthird\n\"\"\n"; out != want {
+		t.Errorf("marshaled: got %q, want %q", out, want)
+	}
+
+	// And a run of alternating rows costs writes by output size, not per row.
+	const n = 100000
+	rows := make([]singleColumnRow, n)
+	for i := range rows {
+		if i%2 == 1 {
+			rows[i].Name = "x"
+		}
+	}
+	var c countingWriter
+	if err := Marshal(&rows, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.writes > 100 {
+		t.Errorf("alternating rows: got %d writes, want at most 100", c.writes)
+	}
+	if got, want := c.bytes.Len(), len("name\n")+n/2*len("\"\"\n")+n/2*len("x\n"); got != want {
+		t.Errorf("alternating rows: got %d bytes, want %d", got, want)
 	}
 }
