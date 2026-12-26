@@ -1997,3 +1997,52 @@ func Test_maybeMissingStructFields_ignoresFieldsTaggedForOtherEncoders(t *testin
 		t.Fatalf("expected ErrUnmatchedStructTags for an empty csv tag, got %v", err)
 	}
 }
+
+// The mismatch report and the unmatched-tag check answer two different questions.
+// The report says which struct fields the file has no column for, so a caller can
+// see that a field tagged for another encoder is missing from the file. The check
+// fails only on a csv tag the caller got wrong, so a field carrying only another
+// encoder's tag must not fail it. The skip used to live in the report, which made
+// the field invisible to both; the review asked for it to move.
+func Test_mismatchStructFields_reportsFieldsTaggedForOtherEncoders(t *testing.T) {
+	type client struct {
+		ID     string `csv:"client_id"`
+		Name   string `csv:"client_name"`
+		Active string `json:"active_client"`
+	}
+
+	prev := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	defer func() { FailIfUnmatchedStructTags = prev }()
+
+	um, err := NewUnmarshaller(csv.NewReader(strings.NewReader("client_id,client_name\n1,Sam\n")), client{})
+	if err != nil {
+		t.Fatalf("NewUnmarshaller: %v", err)
+	}
+
+	// The check stays quiet: the field has no csv tag to be wrong about.
+	if _, err := um.Read(); err != nil {
+		t.Fatalf("a field tagged only for another encoder should not fail the check: %v", err)
+	}
+
+	// The report still lists it, by the key it is mapped with.
+	found := false
+	for _, name := range um.MismatchedStructFields {
+		if name == "Active" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("MismatchedStructFields = %v, want it to include the field tagged for another encoder (Active)", um.MismatchedStructFields)
+	}
+
+	// A csv tag with no column is still refused.
+	type wrong struct {
+		ID   string `csv:"client_id"`
+		Name string `csv:"client_nam"`
+	}
+	var wrongs []wrong
+	if err := UnmarshalString("client_id\n1\n", &wrongs); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
+	}
+}
