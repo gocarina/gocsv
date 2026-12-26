@@ -31,6 +31,12 @@ var FailIfDoubleHeaderNames = false
 // headers per their alignment in the struct definition.
 var ShouldAlignDuplicateHeadersWithStructFieldOrder = false
 
+// PromoteUnexportedEmbeddedStructs indicates whether the exported fields of an embedded struct
+// of an unexported type are mapped to CSV columns, as encoding/json does. It is off by default,
+// so existing output does not change. An embedded pointer to such a struct is always ignored.
+// Field mappings are cached per type, so set it before the first Marshal or Unmarshal.
+var PromoteUnexportedEmbeddedStructs = false
+
 // TagName defines key in the struct field's tag to scan
 var TagName = "csv"
 
@@ -539,45 +545,7 @@ func UnmarshalToCallbackWithError(in io.Reader, f interface{}) error {
 		return fmt.Errorf("the given function must only return error")
 	}
 
-	cerr := make(chan unmarshalResult)
-	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
-	go func() {
-		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: UnmarshalToChan(in, c.Interface())}
-	}()
-
-	var fErr error
-	for {
-		select {
-		case res := <-cerr:
-			if err := res.get(); err != nil {
-				return err
-			}
-			return fErr
-		default:
-		}
-		v, notClosed := c.Recv()
-		if !notClosed || v.Interface() == nil {
-			if err := (<-cerr).get(); err != nil {
-				fErr = err
-			}
-			break
-		}
-
-		// callback f has already returned an error, stop processing but keep draining the chan c
-		if fErr != nil {
-			continue
-		}
-
-		results := valueFunc.Call([]reflect.Value{v})
-
-		// If the callback f returns an error, stores it and returns it in future.
-		errValue := results[0].Interface()
-		if errValue != nil {
-			fErr = errValue.(error)
-		}
-	}
-	return fErr
+	return UnmarshalToCallback(in, f)
 }
 
 // UnmarshalBytesToCallbackWithError parses the CSV from the bytes and
@@ -649,7 +617,9 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 			}
 		} else {
 			dict := map[string]string{}
-			for i := range header {
+			// A custom reader may allow variable-width records. Only map
+			// columns that have both a header and a cell in this row.
+			for i := 0; i < len(header) && i < len(record); i++ {
 				dict[header[i]] = record[i]
 			}
 			rows = append(rows, dict)

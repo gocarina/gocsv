@@ -81,13 +81,7 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 				}
 			}
 		}
-		// Struct values from channels or interface containers are not
-		// addressable. Copy them so fields can use pointer-receiver marshal methods.
-		if val.Kind() == reflect.Struct && !val.CanAddr() {
-			addressable := reflect.New(val.Type()).Elem()
-			addressable.Set(val)
-			val = addressable
-		}
+		val = addressableRow(val)
 		isPointer := val.Kind() == reflect.Ptr
 		for j, field := range info.Fields {
 			value, err := getInnerField(val, isPointer, field.IndexChain)
@@ -102,6 +96,17 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 	}
 	writer.Flush()
 	return writer.Error()
+}
+
+// Rows from value arrays, channels and interface containers may need a
+// copy so their fields can use pointer-receiver marshal methods.
+func addressableRow(row reflect.Value) reflect.Value {
+	if row.Kind() != reflect.Struct || row.CanAddr() {
+		return row
+	}
+	addressable := reflect.New(row.Type()).Elem()
+	addressable.Set(row)
+	return addressable
 }
 
 func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
@@ -144,9 +149,10 @@ func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
 	}
 	inLen := inValue.Len()
 	for i := 0; i < inLen; i++ { // Iterate over container rows
+		row := addressableRow(inValue.Index(i))
 		for j, fieldInfo := range inInnerStructInfo.Fields {
 			csvHeadersLabels[j] = ""
-			inInnerFieldValue, err := getInnerField(inValue.Index(i), inInnerWasPointer, fieldInfo.IndexChain) // Get the correct field header <-> position
+			inInnerFieldValue, err := getInnerField(row, inInnerWasPointer, fieldInfo.IndexChain) // Get the correct field header <-> position
 			if err != nil {
 				return err
 			}

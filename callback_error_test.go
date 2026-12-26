@@ -47,6 +47,21 @@ func TestCallbackErrorDrainsParser(t *testing.T) {
 	}
 }
 
+func TestUnmarshalToCallbackWithErrorPreservesFirstError(t *testing.T) {
+	want := errors.New("stop callback")
+	calls := 0
+	err := UnmarshalStringToCallbackWithError("value\nfirst\nsecond\n\"bad\n", func(callbackErrorRecord) error {
+		calls++
+		return want
+	})
+	if err != want {
+		t.Fatalf("got %v, want original callback error", err)
+	}
+	if calls != 1 {
+		t.Fatalf("callback called %d times, want 1", calls)
+	}
+}
+
 type callbackPanicRecord struct {
 	Err error `csv:"err"`
 }

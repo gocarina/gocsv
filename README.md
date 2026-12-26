@@ -162,11 +162,6 @@ type Bar struct {
 
 produces columns `a, b, x`.
 
-For a slice or array with a `csv[]` tag, elements that implement CSV or text
-marshaling use one column per index. For example, a `[]time.Time` field
-tagged `csv:"at" csv[]:"2"` uses `at[0]` and `at[1]`. Ordinary structs
-still expand into columns for their fields.
-
 Sanitizing values before decoding
 ---
 
@@ -184,6 +179,32 @@ approach requires changing the process-wide `SetCSVReader` configuration.
 
 For a CSV without a header row, use `UnmarshalToCallbackWithoutHeaders`.
 It maps columns by struct field order and calls the callback for the first record as well.
+
+Matching CSV headers to struct fields
+---
+
+`UnmarshalString` matches headers to struct tags case-sensitively by default.
+For example, given a fresh destination and this row type:
+
+```go
+type Row struct {
+    A string `csv:"a"`
+    B string `csv:"b"`
+}
+```
+
+* `"A,B\n1,2\n"` produces a row with two empty strings and no error.
+  Use `gocsv.SetHeaderNormalizer(strings.ToLower)` to match both columns
+  regardless of case. To detect missing matches instead, set
+  `gocsv.FailIfUnmatchedStructTags = true` and check the returned error.
+* `"a,a,b\n1,2,3\n"` sets `A` to `"2"` and `B` to `"3"`. Both
+  `a` columns write to the same field, so the later value wins.
+  To keep both values, declare two fields tagged `csv:"a"` and set
+  `gocsv.ShouldAlignDuplicateHeadersWithStructFieldOrder = true`.
+
+These settings are package-wide. Configure them before starting concurrent
+decodes. Use `gocsv.SetHeaderNormalizer(gocsv.DefaultNameNormalizer())` to
+restore case-sensitive matching.
 
 Headers containing commas
 ---

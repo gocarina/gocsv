@@ -59,7 +59,18 @@ func (c csvDecoder) GetCSVRow() ([]string, error) {
 	return c.Read()
 }
 
+// mismatchStructFields lists the struct fields the file has no column for, which
+// is what Unmarshaller.MismatchedStructFields reports. It is about the file, not
+// about csv tags: a field tagged for another encoder is listed too.
 func mismatchStructFields(structInfo []fieldInfo, headers []string) []string {
+	return unmatchedStructFields(structInfo, headers, false)
+}
+
+// unmatchedStructFields is the shared walk. skipOtherTags leaves out fields whose
+// only tag belongs to another encoder: such a field is mapped by its own name, so
+// a missing column says nothing about a csv tag the caller got wrong. Only the
+// unmatched-tag check passes true; the report wants them.
+func unmatchedStructFields(structInfo []fieldInfo, headers []string, skipOtherTags bool) []string {
 	missing := make([]string, 0)
 	if len(structInfo) == 0 {
 		return missing
@@ -71,6 +82,9 @@ func mismatchStructFields(structInfo []fieldInfo, headers []string) []string {
 	}
 
 	for _, info := range structInfo {
+		if skipOtherTags && info.otherTag {
+			continue
+		}
 		found := false
 		for _, key := range info.keys {
 			if _, ok := headerMap[key]; ok {
@@ -106,8 +120,11 @@ func mismatchHeaderFields(structInfo []fieldInfo, headers []string) []string {
 	return missing
 }
 
+// maybeMissingStructFields fails on csv tags the caller got wrong. A field that
+// carries only another encoder's tag has no csv tag to be wrong about, so it is
+// skipped here even though the report above still lists it.
 func maybeMissingStructFields(structInfo []fieldInfo, headers []string) error {
-	missing := mismatchStructFields(structInfo, headers)
+	missing := unmatchedStructFields(structInfo, headers, true)
 	if len(missing) != 0 {
 		return fmt.Errorf("found unmatched struct field with tags %v, %w", missing, ErrUnmatchedStructTags)
 	}
@@ -256,8 +273,8 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 	if err != nil {
 		return err
 	}
-	if outType.Kind() != reflect.Chan {
-		return fmt.Errorf("cannot use %v with type %s, only channel supported", c, outType)
+	if err := ensureOutChannel(outValue); err != nil {
+		return err
 	}
 	defer outValue.Close()
 
@@ -364,11 +381,11 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 }
 
 func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
-	outValue, outType, err := getConcreteReflectValueAndType(c) // Get the concrete type (not pointer) (Slice<?> or Array<?>)
+	outValue, outType, err := getConcreteReflectValueAndType(c)
 	if err != nil {
 		return err
 	}
-	if err := ensureOutType(outType); err != nil {
+	if err := ensureOutChannel(outValue); err != nil {
 		return err
 	}
 	defer outValue.Close()
@@ -399,7 +416,11 @@ func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
 				break
 			}
 			fieldInfo := outInnerStructInfo.Fields[j]
-			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, csvColumnContent, fieldInfo.omitEmpty); err != nil { // Set field of struct
+			value := csvColumnContent
+			if value == "" {
+				value = fieldInfo.defaultValue
+			}
+			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
 				return &csv.ParseError{
 					Line:   i + 1,
 					Column: j + 1,
@@ -450,7 +471,11 @@ func readToWithoutHeaders(decoder Decoder, out interface{}) error {
 				break
 			}
 			fieldInfo := outInnerStructInfo.Fields[j]
-			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, csvColumnContent, fieldInfo.omitEmpty); err != nil { // Set field of struct
+			value := csvColumnContent
+			if value == "" {
+				value = fieldInfo.defaultValue
+			}
+			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
 				return &csv.ParseError{
 					Line:   i + 1,
 					Column: j + 1,
@@ -464,14 +489,20 @@ func readToWithoutHeaders(decoder Decoder, out interface{}) error {
 	return nil
 }
 
+func ensureOutChannel(out reflect.Value) error {
+	if out.Kind() != reflect.Chan || out.Type().ChanDir() == reflect.RecvDir {
+		return fmt.Errorf("cannot use %s, only send-capable channels supported", out.Type())
+	}
+	if out.IsNil() {
+		return fmt.Errorf("%w: %s", ErrNilValue, out.Type())
+	}
+	return nil
+}
+
 // Check if the outType is an array or a slice
 func ensureOutType(outType reflect.Type) error {
 	switch outType.Kind() {
-	case reflect.Slice:
-		fallthrough
-	case reflect.Chan:
-		fallthrough
-	case reflect.Array:
+	case reflect.Slice, reflect.Array:
 		return nil
 	}
 	return fmt.Errorf("cannot use " + outType.String() + ", only slice or array supported")
@@ -541,6 +572,11 @@ func setInnerField(outInner *reflect.Value, outInnerWasPointer bool, index []int
 
 	if oi.Kind() == reflect.Slice || oi.Kind() == reflect.Array {
 		i := index[0]
+
+		// arrays cannot grow, ignore columns past the end like encoding/json does
+		if oi.Kind() == reflect.Array && i >= oi.Len() {
+			return nil
+		}
 
 		// grow slice when needed
 		if i >= oi.Cap() {

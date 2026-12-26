@@ -1872,6 +1872,59 @@ func TestUnmarshalEmptyCellLeavesTimePointerNil(t *testing.T) {
 	}
 }
 
+func TestDecodeDefaultValuesWithoutHeaders(t *testing.T) {
+	type row struct {
+		Name string `csv:"name"`
+		Qty  int    `csv:"qty,default=42"`
+		Tier string `csv:"tier,default=basic"`
+	}
+	want := row{Name: "alice", Qty: 42, Tier: "basic"}
+
+	t.Run("UnmarshalWithoutHeaders", func(t *testing.T) {
+		var out []row
+		if err := UnmarshalWithoutHeaders(strings.NewReader("alice,,\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out) != 1 || out[0] != want {
+			t.Fatalf("expected %+v, got %+v", want, out)
+		}
+	})
+
+	t.Run("UnmarshalWithoutHeadersPointerRows", func(t *testing.T) {
+		var out []*row
+		if err := UnmarshalWithoutHeaders(strings.NewReader("alice,,\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out) != 1 || *out[0] != want {
+			t.Fatalf("expected %+v, got %+v", want, out)
+		}
+	})
+
+	t.Run("UnmarshalToChanWithoutHeaders", func(t *testing.T) {
+		c := make(chan row)
+		go func() {
+			if err := UnmarshalToChanWithoutHeaders(strings.NewReader("alice,,\n"), c); err != nil {
+				t.Error(err)
+			}
+		}()
+		got := <-c
+		if got != want {
+			t.Fatalf("expected %+v, got %+v", want, got)
+		}
+	})
+
+	t.Run("NonEmptyAndZeroValuesUnchanged", func(t *testing.T) {
+		var out []row
+		if err := UnmarshalWithoutHeaders(strings.NewReader("bob,0,gold\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		expected := row{Name: "bob", Qty: 0, Tier: "gold"}
+		if len(out) != 1 || out[0] != expected {
+			t.Fatalf("expected %+v, got %+v", expected, out)
+		}
+	})
+}
+
 func TestUnmarshalInterfaceField(t *testing.T) {
 	type record struct {
 		Name  string      `csv:"name"`
@@ -1884,6 +1937,28 @@ func TestUnmarshalInterfaceField(t *testing.T) {
 	want := []record{{Name: "x", Value: "1"}}
 	if !reflect.DeepEqual(output, want) {
 		t.Fatalf("got %#v, want %#v", output, want)
+	}
+}
+
+func TestCSVToMapsWithVariableWidthRecords(t *testing.T) {
+	defer SetCSVReader(currentCSVReader())
+	SetCSVReader(func(in io.Reader) CSVReader {
+		r := csv.NewReader(in)
+		r.FieldsPerRecord = -1
+		return r
+	})
+
+	got, err := CSVToMaps(strings.NewReader("name,city\nAda\nBob,\nEve,Rome,extra\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]string{
+		{"name": "Ada"},
+		{"name": "Bob", "city": ""},
+		{"name": "Eve", "city": "Rome"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CSVToMaps returned %#v, want %#v", got, want)
 	}
 }
 
@@ -1905,5 +1980,122 @@ func TestCSVToMapsWithReusedRecords(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("CSVToMaps returned %#v, want %#v", got, want)
+	}
+}
+
+func TestUnmarshalArrayShorterThanTag(t *testing.T) {
+	type item struct {
+		SKU string `csv:"sku"`
+	}
+	type record struct {
+		Values   [2]int  `csv:"values" csv[]:"3"`
+		Defaults [2]int  `csv:"defaults,default=7" csv[]:"3"`
+		Items    [1]item `csv:"items" csv[]:"2"`
+	}
+	want := []record{{Values: [2]int{1, 2}, Defaults: [2]int{3, 4}, Items: [1]item{{SKU: "a"}}}}
+
+	// Marshal leaves the columns past the end of the array empty.
+	data, err := MarshalString(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "values[0],values[1],values[2],defaults[0],defaults[1],items[0].sku,items[1].sku\n1,2,9,3,4,a,b\n"
+	for _, data := range []string{data, extra} {
+		var got []record
+		if err := UnmarshalString(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("UnmarshalString(%q) = %+v, want %+v", data, got, want)
+		}
+	}
+}
+
+// A struct field that carries a tag for another encoder and no csv tag is mapped
+// by its own name, so a file without that column says nothing about a csv tag the
+// caller got wrong. The unmatched-tag check used to fail on it, which made the
+// flag unusable on a struct that also feeds encoding/json.
+func Test_maybeMissingStructFields_ignoresFieldsTaggedForOtherEncoders(t *testing.T) {
+	type client struct {
+		ID     string `csv:"client_id"`
+		Name   string `csv:"client_name"`
+		Active string `json:"active_client"`
+	}
+
+	prev := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	defer func() { FailIfUnmatchedStructTags = prev }()
+
+	var rows []client
+	if err := UnmarshalString("client_id,client_name\n1,Sam\n", &rows); err != nil {
+		t.Fatalf("a field tagged only for another encoder should not fail the check: %v", err)
+	}
+	if len(rows) != 1 || rows[0].ID != "1" || rows[0].Name != "Sam" {
+		t.Fatalf("rows = %+v", rows)
+	}
+
+	// A csv tag with no matching column is still reported.
+	var bad []client
+	if err := UnmarshalString("client_id,client_nam\n1,Sam\n", &bad); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
+	}
+
+	// An empty csv tag is still a csv tag, so the field is reported as before.
+	type empty struct {
+		ID     string `csv:"client_id"`
+		Active string `csv:""`
+	}
+	var empties []empty
+	if err := UnmarshalString("client_id\n1\n", &empties); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for an empty csv tag, got %v", err)
+	}
+}
+
+// The mismatch report and the unmatched-tag check answer two different questions.
+// The report says which struct fields the file has no column for, so a caller can
+// see that a field tagged for another encoder is missing from the file. The check
+// fails only on a csv tag the caller got wrong, so a field carrying only another
+// encoder's tag must not fail it. The skip used to live in the report, which made
+// the field invisible to both; the review asked for it to move.
+func Test_mismatchStructFields_reportsFieldsTaggedForOtherEncoders(t *testing.T) {
+	type client struct {
+		ID     string `csv:"client_id"`
+		Name   string `csv:"client_name"`
+		Active string `json:"active_client"`
+	}
+
+	prev := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	defer func() { FailIfUnmatchedStructTags = prev }()
+
+	um, err := NewUnmarshaller(csv.NewReader(strings.NewReader("client_id,client_name\n1,Sam\n")), client{})
+	if err != nil {
+		t.Fatalf("NewUnmarshaller: %v", err)
+	}
+
+	// The check stays quiet: the field has no csv tag to be wrong about.
+	if _, err := um.Read(); err != nil {
+		t.Fatalf("a field tagged only for another encoder should not fail the check: %v", err)
+	}
+
+	// The report still lists it, by the key it is mapped with.
+	found := false
+	for _, name := range um.MismatchedStructFields {
+		if name == "Active" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("MismatchedStructFields = %v, want it to include the field tagged for another encoder (Active)", um.MismatchedStructFields)
+	}
+
+	// A csv tag with no column is still refused.
+	type wrong struct {
+		ID   string `csv:"client_id"`
+		Name string `csv:"client_nam"`
+	}
+	var wrongs []wrong
+	if err := UnmarshalString("client_id\n1\n", &wrongs); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
 	}
 }
