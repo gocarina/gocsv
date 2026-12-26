@@ -140,6 +140,41 @@ func TestSetCSVReaderWhileUnmarshaling(t *testing.T) {
 	wg.Wait()
 }
 
+func TestSetCSVWriterWhileMarshaling(t *testing.T) {
+	defer SetCSVWriter(DefaultCSVWriter)
+	tabWriter := func(out io.Writer) *SafeCSVWriter {
+		w := DefaultCSVWriter(out)
+		w.Comma = '\t'
+		return w
+	}
+
+	type row struct {
+		ID   int    `csv:"id"`
+		Name string `csv:"name"`
+	}
+	rows := []row{{ID: 1, Name: "foo"}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 100; i++ {
+			SetCSVWriter(tabWriter)
+			SetCSVWriter(DefaultCSVWriter)
+		}
+	}()
+	for i := 0; i < 100; i++ {
+		got, err := MarshalString(rows)
+		if err != nil {
+			t.Error(err)
+			break
+		}
+		if got != "id,name\n1,foo\n" && got != "id\tname\n1\tfoo\n" {
+			t.Errorf("unexpected CSV: %q", got)
+			break
+		}
+	}
+	<-done
+}
+
 type errorReader struct{}
 
 func (e *errorReader) Read([]byte) (n int, err error) {

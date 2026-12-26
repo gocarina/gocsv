@@ -94,6 +94,7 @@ func SetHeaderNormalizer(f Normalizer) {
 // CSVWriter used to format CSV
 
 var selfCSVWriter = DefaultCSVWriter
+var selfCSVWriterMutex sync.RWMutex
 
 // DefaultCSVWriter is the default SafeCSVWriter used to format CSV (cf. csv.NewWriter)
 func DefaultCSVWriter(out io.Writer) *SafeCSVWriter {
@@ -109,12 +110,23 @@ func DefaultCSVWriter(out io.Writer) *SafeCSVWriter {
 }
 
 // SetCSVWriter sets the SafeCSVWriter used to format CSV.
+// It is safe to call while other goroutines marshal. Each call to Marshal
+// uses the factory selected when it starts. To use different settings for
+// different files concurrently, pass a writer to MarshalCSV instead.
 func SetCSVWriter(csvWriter func(io.Writer) *SafeCSVWriter) {
+	selfCSVWriterMutex.Lock()
+	defer selfCSVWriterMutex.Unlock()
 	selfCSVWriter = csvWriter
 }
 
+func currentCSVWriter() func(io.Writer) *SafeCSVWriter {
+	selfCSVWriterMutex.RLock()
+	defer selfCSVWriterMutex.RUnlock()
+	return selfCSVWriter
+}
+
 func getCSVWriter(out io.Writer) *SafeCSVWriter {
-	return selfCSVWriter(out)
+	return currentCSVWriter()(out)
 }
 
 // --------------------------------------------------------------------------
