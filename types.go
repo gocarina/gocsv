@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"encoding/json"
 )
@@ -268,6 +269,8 @@ func builtinKind(field reflect.Value) reflect.Kind {
 	return field.Kind()
 }
 
+var durationType = reflect.TypeOf(time.Duration(0))
+
 func setField(field reflect.Value, value string, omitEmpty bool) error {
 	if !field.IsValid() {
 		return fmt.Errorf("cannot set invalid reflect.Value")
@@ -349,6 +352,14 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 		if err := unmarshall(field, value); err != nil {
 			if _, ok := err.(NoUnmarshalFuncError); !ok {
 				return err
+			}
+			// A time.Duration is written with its String method, e.g. 1m30s. A number without
+			// a unit is still read as nanoseconds below.
+			if field.Type() == durationType {
+				if d, err := time.ParseDuration(strings.TrimSpace(value)); err == nil {
+					field.SetInt(int64(d))
+					return nil
+				}
 			}
 			// Could not unmarshal, check for kind, e.g. renamed type from basic type
 			switch field.Kind() {
