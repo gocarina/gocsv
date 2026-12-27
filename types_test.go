@@ -298,9 +298,17 @@ func TestDurationWithoutUnit(t *testing.T) {
 }
 
 func TestToUintRejectsNonDecimalLiterals(t *testing.T) {
-	for _, input := range []string{"0x1p4", "1_0.5"} {
+	for _, input := range []string{"0x1p4", "1_0.5", "0x0.0p0", "0_0.0"} {
 		if u, err := toUint(input); err == nil {
 			t.Errorf("toUint(%q): expected error, got %d", input, u)
+		}
+	}
+}
+
+func TestToUintDecimalZero(t *testing.T) {
+	for _, input := range []string{"0.0", "-0.0", "0e10", "1e-400"} {
+		if u, err := toUint(input); err != nil || u != 0 {
+			t.Errorf("toUint(%q) = %d, %v, want zero without error", input, u, err)
 		}
 	}
 }

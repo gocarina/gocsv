@@ -179,6 +179,10 @@ func toUint(in interface{}) (uint64, error) {
 
 		// support the float input
 		if strings.ContainsAny(s, ".eE") {
+			// ParseFloat accepts hexadecimal literals and separators, even for zero.
+			if strings.ContainsAny(s, "xX_") {
+				return 0, &strconv.NumError{Func: "ParseUint", Num: s, Err: strconv.ErrSyntax}
+			}
 			parsed, err := strconv.ParseFloat(s, 64)
 			if err != nil {
 				return 0, err
