@@ -488,6 +488,8 @@ func getFieldAsString(field reflect.Value) (str string, err error) {
 				case reflect.Slice:
 					fallthrough
 				case reflect.Array:
+					fallthrough
+				case reflect.Struct:
 					value := field.Interface()
 					if field.CanAddr() {
 						value = field.Addr().Interface()
