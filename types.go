@@ -187,7 +187,7 @@ func toUint(in interface{}) (uint64, error) {
 				return 0, nil
 			}
 			// Retain all uint64 bits and truncate fractions without rounding up.
-			f, _, err := big.ParseFloat(s, 0, 64, big.ToZero)
+			f, _, err := big.ParseFloat(s, 10, 64, big.ToZero)
 			if err != nil {
 				return 0, err
 			}

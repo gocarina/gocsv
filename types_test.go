@@ -296,3 +296,11 @@ func TestDurationWithoutUnit(t *testing.T) {
 		t.Error("expected an error")
 	}
 }
+
+func TestToUintRejectsNonDecimalLiterals(t *testing.T) {
+	for _, input := range []string{"0x1p4", "1_0.5"} {
+		if u, err := toUint(input); err == nil {
+			t.Errorf("toUint(%q): expected error, got %d", input, u)
+		}
+	}
+}
