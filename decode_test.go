@@ -713,104 +713,66 @@ func Test_maybeMissingStructFields(t *testing.T) {
 }
 
 func Test_maybeDoubleHeaderNames(t *testing.T) {
-	b := bytes.NewBufferString(`foo,BAR,foo
-f,1,baz
-e,3,b`)
-	d := newSimpleDecoderFromReader(b)
-	var samples []Sample
-
-	// *** check maybeDoubleHeaderNames
-	if err := maybeDoubleHeaderNames([]string{"foo", "BAR", "foo"}); err == nil {
-		t.Fatal("maybeDoubleHeaderNames did not raise an error when a should have.")
-	} else if !errors.Is(err, ErrDoubleHeaderNames) {
-		t.Fatal("maybeDoubleHeaderNames did not raise an error of type ErrDoubleHeaderNames.")
+	const input = "foo,BAR,foo\nf,1,baz\ne,3,b\n"
+	decoder := func() SimpleDecoder {
+		return newSimpleDecoderFromReader(strings.NewReader(input))
+	}
+	if err := maybeDoubleHeaderNames([]string{"foo", "BAR", "foo"}); !errors.Is(err, ErrDoubleHeaderNames) {
+		t.Fatalf("expected ErrDoubleHeaderNames, got %v", err)
 	}
 
-	// *** check readTo
-	if err := readTo(d, &samples); err != nil {
-		t.Fatal(err)
-	}
-	// Double header allowed, value should be of third row
-	if samples[0].Foo != "baz" {
-		t.Fatal("Double header allowed, value should be of third row but is not. Function called is readTo.")
+	prevFail, prevAlign := FailIfDoubleHeaderNames, ShouldAlignDuplicateHeadersWithStructFieldOrder
+	t.Cleanup(func() {
+		FailIfDoubleHeaderNames = prevFail
+		ShouldAlignDuplicateHeadersWithStructFieldOrder = prevAlign
+	})
+
+	for _, tc := range []struct {
+		name  string
+		align bool
+		want  []Sample
+	}{
+		{"last column", false, []Sample{{Foo: "baz", Bar: 1}, {Foo: "b", Bar: 3}}},
+		{"first column", true, []Sample{{Foo: "f", Bar: 1}, {Foo: "e", Bar: 3}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			FailIfDoubleHeaderNames = false
+			ShouldAlignDuplicateHeadersWithStructFieldOrder = tc.align
+
+			var rows []Sample
+			if err := readTo(decoder(), &rows); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(rows, tc.want) {
+				t.Errorf("readTo: got %v, want %v", rows, tc.want)
+			}
+
+			c := make(chan Sample, 2)
+			if err := readEach(decoder(), nil, c); err != nil {
+				t.Fatal(err)
+			}
+			var streamed []Sample
+			for v := range c {
+				streamed = append(streamed, v)
+			}
+			if !reflect.DeepEqual(streamed, tc.want) {
+				t.Errorf("readEach: got %v, want %v", streamed, tc.want)
+			}
+		})
 	}
 
-	b = bytes.NewBufferString(`foo,BAR,foo
-f,1,baz
-e,3,b`)
-	d = newSimpleDecoderFromReader(b)
-	ShouldAlignDuplicateHeadersWithStructFieldOrder = true
-	if err := readTo(d, &samples); err != nil {
-		t.Fatal(err)
-	}
-	// Double header allowed, value should be of first row
-	if samples[0].Foo != "f" {
-		t.Fatal("Double header allowed, value should be of first row but is not. Function called is readTo.")
-	}
-
+	FailIfDoubleHeaderNames = true
 	ShouldAlignDuplicateHeadersWithStructFieldOrder = false
-	// Double header not allowed, should fail
-	FailIfDoubleHeaderNames = true
-	if err := readTo(d, &samples); err == nil {
-		t.Fatal("Double header not allowed but no error raised. Function called is readTo.")
+	var rows []Sample
+	if err := readTo(decoder(), &rows); !errors.Is(err, ErrDoubleHeaderNames) {
+		t.Errorf("readTo: expected ErrDoubleHeaderNames, got %v", err)
 	}
-
-	// *** check readEach
-	FailIfDoubleHeaderNames = false
-	b = bytes.NewBufferString(`foo,BAR,foo
-f,1,baz
-e,3,b`)
-	d = newSimpleDecoderFromReader(b)
-	samples = samples[:0]
-	c := make(chan Sample)
-	e := make(chan error)
-	go func() {
-		if err := readEach(d, nil, c); err != nil {
-			e <- err
-		}
-	}()
-L1:
-	for {
-		select {
-		case err := <-e:
-			t.Fatal(err)
-		case v, ok := <-c:
-			if !ok {
-				break L1
-			}
-			samples = append(samples, v)
-
-		}
+	c := make(chan Sample, 2)
+	if err := readEach(decoder(), nil, c); !errors.Is(err, ErrDoubleHeaderNames) {
+		t.Errorf("readEach: expected ErrDoubleHeaderNames, got %v", err)
 	}
-	// Double header allowed, value should be of third row
-	if samples[0].Foo != "baz" {
-		t.Fatal("Double header allowed, value should be of third row but is not. Function called is readEach.")
-	}
-	// Double header not allowed, should fail
-	FailIfDoubleHeaderNames = true
-	b = bytes.NewBufferString(`foo,BAR,foo
-f,1,baz
-e,3,b`)
-	d = newSimpleDecoderFromReader(b)
-	c = make(chan Sample)
-	e = make(chan error)
-	go func() {
-		if err := readEach(d, nil, c); err == nil {
-			e <- err
-		}
-	}()
-L2:
-	for {
-		select {
-		case <-e:
-			t.Fatal("Double header not allowed but no error raised. Function called is readEach.")
-		case v, ok := <-c:
-			if !ok {
-				break L2
-			}
-			samples = append(samples, v)
-
-		}
+	if len(c) != 0 {
+		t.Errorf("readEach sent %d rows before rejecting duplicate headers", len(c))
 	}
 }
 
