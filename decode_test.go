@@ -519,41 +519,27 @@ func Test_readEach_withErrorHandler(t *testing.T) {
 aa,bb,11,cc,dd,ee
 ff,gg,22,hh,ii,jj
 kk,ll,ab,mm,nn,oo
+pp,qq,33,rr,ss,tt
 `)
 	d := newSimpleDecoderFromReader(b)
 
-	var errHandler ErrorHandler
-	errHandler = func(parseError *csv.ParseError) bool {
-		if parseError.Line != 4 {
-			t.Fatalf("expected parse error on line 4, got %d", parseError.Line)
-		}
-
-		if parseError.Column != 3 {
-			t.Fatalf("expected parse error on column 3, got %d", parseError.Column)
+	// Buffer all input rows so readEach can return before we inspect the output.
+	c := make(chan SkipFieldSample, 4)
+	calls := 0
+	err := readEach(d, func(parseError *csv.ParseError) bool {
+		calls++
+		if parseError.Line != 4 || parseError.Column != 3 {
+			t.Fatalf("expected parse error on line 4, column 3, got %v", parseError)
 		}
 		return false
+	}, c)
+	if calls != 1 || !errors.Is(err, strconv.ErrSyntax) {
+		t.Fatalf("expected one handler call and a syntax error, got %d calls and %v", calls, err)
 	}
 
-	c := make(chan SkipFieldSample)
-	e := make(chan error)
 	var samples []SkipFieldSample
-	go func() {
-		if err := readEach(d, errHandler, c); err != nil {
-			e <- err
-		}
-	}()
-L:
-	for {
-		select {
-		case err := <-e:
-			t.Fatal(err)
-		case v, ok := <-c:
-			if !ok {
-				break L
-			}
-			samples = append(samples, v)
-
-		}
+	for v := range c {
+		samples = append(samples, v)
 	}
 	if len(samples) != 2 {
 		t.Fatalf("expected 2 sample instances, got %d", len(samples))
