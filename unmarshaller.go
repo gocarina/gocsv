@@ -37,7 +37,8 @@ func NewUnmarshaller(reader *csv.Reader, out interface{}) (*Unmarshaller, error)
 }
 
 // Read returns an interface{} whose runtime type is the same as the struct that
-// was used to create the Unmarshaller.
+// was used to create the Unmarshaller. If a field conversion fails, Read wraps
+// the underlying error and the next call starts at the following record.
 func (um *Unmarshaller) Read() (interface{}, error) {
 	row, err := um.reader.Read()
 	if err != nil {
@@ -119,7 +120,7 @@ func (um *Unmarshaller) unmarshalRow(row []string, unmatched map[string]string) 
 				value = fieldInfo.defaultValue
 			}
 			if err := setInnerField(&outValue, isPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
-				return nil, fmt.Errorf("cannot assign field at %v to %s through index chain %v: %v", j, outValue.Type(), fieldInfo.IndexChain, err)
+				return nil, fmt.Errorf("cannot assign field at %v to %s through index chain %v: %w", j, outValue.Type(), fieldInfo.IndexChain, err)
 			}
 		} else if unmatched != nil && j < len(um.Headers) {
 			unmatched[um.Headers[j]] = csvColumnContent
