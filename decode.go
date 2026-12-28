@@ -597,7 +597,7 @@ func setInnerField(outInner *reflect.Value, outInnerWasPointer bool, index []int
 
 		item := oi.Index(i)
 		if len(index) > 1 {
-			return setInnerField(&item, false, index[1:], value, omitEmpty)
+			return setInnerField(&item, item.Kind() == reflect.Ptr, index[1:], value, omitEmpty)
 		}
 		return setField(item, value, omitEmpty)
 	}
