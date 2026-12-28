@@ -277,7 +277,16 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 		return err
 	}
 	defer outValue.Close()
+	return readRecords(decoder, outType, recordHandler{fieldError: errHandler, emit: outValue.Send})
+}
 
+type recordHandler struct {
+	fieldError ErrorHandler               // continue with the next field
+	skipRow    func(*csv.ParseError) bool // discard the record on its first error
+	emit       func(reflect.Value)
+}
+
+func readRecords(decoder SimpleDecoder, outType reflect.Type, handler recordHandler) error {
 	headers, err := decoder.GetCSVRow()
 	if err != nil {
 		return err
@@ -318,14 +327,8 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 		}
 	}
 
-	i := 0
-	for {
-		line, err := decoder.GetCSVRow()
-		if err == io.EOF {
-			break
-		} else if err != nil {
-			return err
-		}
+	errHandler := handler.fieldError
+	decode := func(i int, line []string) *csv.ParseError {
 		outInner := createNewOutInner(outInnerWasPointer, outInnerType)
 		objectIface := outInner.Interface()
 		if !outInnerWasPointer {
@@ -374,10 +377,31 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 			}
 		}
 
-		outValue.Send(outInner)
-		i++
+		handler.emit(outInner)
+		return nil
 	}
-	return nil
+
+	for i := 0; ; i++ {
+		line, err := decoder.GetCSVRow()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			if pe, ok := err.(*csv.ParseError); ok && handler.skipRow != nil && handler.skipRow(pe) {
+				continue
+			}
+			return err
+		}
+		if pe := decode(i, line); pe != nil {
+			if handler.skipRow == nil {
+				return pe
+			}
+			pe.StartLine = pe.Line
+			if !handler.skipRow(pe) {
+				return pe
+			}
+		}
+	}
 }
 
 func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
