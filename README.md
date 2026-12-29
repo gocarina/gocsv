@@ -122,6 +122,11 @@ type Client struct { // Our example struct with a custom type (DateTime)
 
 ```
 
+To customize boolean output, define a type such as `type GermanBool bool` and
+give it a `MarshalCSV` method. Go disallows adding methods to the built-in
+`bool` or its aliases. The [runnable example](bool_example_test.go) writes
+`Ja` and `Nein` for `GermanBool` fields and `true` and `false` for `bool` fields.
+
 Nested structs
 ---
 
