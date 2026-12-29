@@ -294,6 +294,35 @@ func UnmarshalWithErrorHandler(in io.Reader, errHandle ErrorHandler, out interfa
 	return readToWithErrorHandler(newSimpleDecoderFromReader(in), errHandle, out)
 }
 
+// UnmarshalWithRowErrorHandler reads CSV records into a pointer to a slice of
+// structs or struct pointers. On the first CSV parse or conversion error in a
+// data record, skip decides whether to discard that record and read the next.
+// A nil skip or a false result stops decoding. Header and I/O errors always
+// stop decoding. In each case out contains only the complete records read so far.
+//
+// The CSV reader reports positions for syntax errors. Conversion errors use
+// one-based record and field numbers, counting the header as record one.
+// To continue within the same record instead, use UnmarshalWithErrorHandler.
+func UnmarshalWithRowErrorHandler(in io.Reader, skip func(*csv.ParseError) bool, out interface{}) error {
+	dest, typ, err := getConcreteReflectValueAndType(out)
+	if err != nil {
+		return err
+	}
+	if typ.Kind() != reflect.Slice || !dest.CanSet() {
+		return fmt.Errorf("expected a pointer to a slice, got %T", out)
+	}
+	rows := reflect.Zero(typ)
+	err = readRecords(newSimpleDecoderFromReader(in), typ, recordHandler{
+		skipRow: func(e *csv.ParseError) bool { return skip != nil && skip(e) },
+		emit:    func(row reflect.Value) { rows = reflect.Append(rows, row) },
+	})
+	dest.Set(rows)
+	if err == io.EOF {
+		return ErrEmptyCSVFile
+	}
+	return err
+}
+
 // UnmarshalWithoutHeaders parses the CSV from the reader in the interface.
 func UnmarshalWithoutHeaders(in io.Reader, out interface{}) error {
 	return readToWithoutHeaders(newSimpleDecoderFromReader(in), out)
