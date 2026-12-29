@@ -407,7 +407,7 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 					return &strconv.NumError{Func: "ParseFloat", Num: value, Err: strconv.ErrRange}
 				}
 				field.SetFloat(f)
-			case reflect.Slice, reflect.Array, reflect.Struct:
+			case reflect.Slice, reflect.Array, reflect.Struct, reflect.Map:
 				if value == "" {
 					return nil
 				}
@@ -492,6 +492,8 @@ func getFieldAsString(field reflect.Value) (str string, err error) {
 				case reflect.Slice:
 					fallthrough
 				case reflect.Array:
+					fallthrough
+				case reflect.Map:
 					value := field.Interface()
 					if field.CanAddr() {
 						value = field.Addr().Interface()
