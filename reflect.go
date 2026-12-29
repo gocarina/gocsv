@@ -119,12 +119,18 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 			filteredTags := []string{}
 			currFieldInfo, filteredTags = filterTags(TagName, indexChain, field)
 
+			// Check the inline marker before a header normalizer can rewrite it.
+			currFieldInfo.inline = isExpandableStruct && len(filteredTags) == 1 && filteredTags[0] == "."
+			if !currFieldInfo.inline {
+				for i, tag := range filteredTags {
+					filteredTags[i] = normalizeName(tag)
+				}
+			}
+
 			if len(filteredTags) == 1 && filteredTags[0] == "-" {
 				// ignore nested structs with - tag
 				continue
-			} else if isExpandableStruct && len(filteredTags) == 1 && filteredTags[0] == "." {
-				// inline nested structs with . tag
-				currFieldInfo.inline = true
+			} else if currFieldInfo.inline {
 				currFieldInfo.keys = parentKeys
 			} else if len(filteredTags) > 0 && filteredTags[0] != "" {
 				currFieldInfo.keys = filteredTags
@@ -265,7 +271,7 @@ func filterTags(tagName string, indexChain []int, field reflect.StructField) (*f
 		} else if strings.HasPrefix(trimmedFieldTagEntry, "default=") {
 			currFieldInfo.defaultValue = strings.TrimPrefix(trimmedFieldTagEntry, "default=")
 		} else {
-			filteredTags = append(filteredTags, normalizeName(trimmedFieldTagEntry))
+			filteredTags = append(filteredTags, trimmedFieldTagEntry)
 		}
 	}
 
