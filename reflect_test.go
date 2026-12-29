@@ -45,6 +45,58 @@ func TestExcludedCycleStillMarshalsNestedFields(t *testing.T) {
 	}
 }
 
+func TestInlineWithHeaderNormalizer(t *testing.T) {
+	SetHeaderNormalizer(func(s string) string { return strings.ReplaceAll(s, ".", "_") })
+	defer SetHeaderNormalizer(DefaultNameNormalizer())
+
+	row := InlineFooSample{Bar: InlineBar{A: 1, B: 2}, X: 3}
+	const data = "a,b,x\n1,2,3\n"
+
+	t.Run("marshal", func(t *testing.T) {
+		got, err := MarshalString([]InlineFooSample{row})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != data {
+			t.Fatalf("got %q, want %q", got, data)
+		}
+	})
+
+	t.Run("unmarshal", func(t *testing.T) {
+		var got []InlineFooSample
+		if err := UnmarshalString(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != row {
+			t.Fatalf("got %+v, want [%+v]", got, row)
+		}
+	})
+
+	t.Run("prefixed parent", func(t *testing.T) {
+		got, err := MarshalString([]InlineOuterSample{{Foo: row, Y: 4}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "foo_a,foo_b,foo_x,y\n1,2,3,4\n"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("ordinary column names", func(t *testing.T) {
+		type record struct {
+			Name string `csv:"first.name"`
+			Dot  string `csv:"."`
+		}
+		got, err := MarshalString([]record{{"Alex", "value"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "first_name,_\nAlex,value\n"; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+}
+
 func Test_fieldInfo_matchesKey(t *testing.T) {
 	type fields struct {
 		keys         []string
