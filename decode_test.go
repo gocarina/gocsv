@@ -1437,6 +1437,47 @@ func TestUnmarshalToChanWithoutHeadersColumns(t *testing.T) {
 	}
 }
 
+func TestConversionErrorLocation(t *testing.T) {
+	type row struct {
+		Name  string
+		Count int
+	}
+	const data = "first,1\nsecond,bad\n"
+	const input = "Name,Count\n" + data
+
+	for _, test := range []struct {
+		name string
+		line int
+		run  func() error
+	}{
+		{"slice", 3, func() error {
+			var rows []row
+			return UnmarshalString(input, &rows)
+		}},
+		{"channel", 3, func() error {
+			return UnmarshalStringToChan(input, make(chan row, 2))
+		}},
+		{"slice without headers", 2, func() error {
+			var rows []row
+			return UnmarshalWithoutHeaders(strings.NewReader(data), &rows)
+		}},
+		{"channel without headers", 2, func() error {
+			return UnmarshalToChanWithoutHeaders(strings.NewReader(data), make(chan row, 2))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.run()
+			var pe *csv.ParseError
+			if !errors.As(err, &pe) || !errors.Is(err, strconv.ErrSyntax) {
+				t.Fatalf("expected a conversion error, got %v", err)
+			}
+			if pe.StartLine != test.line || pe.Line != test.line || pe.Column != 2 {
+				t.Fatalf("expected record %d, field 2, got %v", test.line, pe)
+			}
+		})
+	}
+}
+
 func TestUnmarshalToChanWithoutHeadersErrors(t *testing.T) {
 	type row struct {
 		Name  string `csv:"name"`
