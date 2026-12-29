@@ -66,16 +66,32 @@ func removeZeroWidthChars(s string) string {
 var structMap = make(map[reflect.Type]*structInfo)
 var structMapMutex sync.RWMutex
 
+// A type can describe different columns under different tag settings.
+type structInfoKey struct {
+	typ               reflect.Type
+	tagName           string
+	tagSeparator      string
+	fieldsCombiner    string
+	promoteUnexported bool
+}
+
 func getStructInfo(rType reflect.Type) *structInfo {
+	key := structInfoKey{
+		typ:               rType,
+		tagName:           TagName,
+		tagSeparator:      TagSeparator,
+		fieldsCombiner:    FieldsCombiner,
+		promoteUnexported: PromoteUnexportedEmbeddedStructs,
+	}
 	structInfos := &loadHeaderNormalization().structInfos
-	stInfo, ok := structInfos.Load(rType)
+	stInfo, ok := structInfos.Load(key)
 	if ok {
 		return stInfo.(*structInfo)
 	}
 
 	fieldsList, err := getFieldInfos(rType, []int{}, []string{}, make(map[reflect.Type]bool))
 	stInfo = &structInfo{Fields: fieldsList, Err: err}
-	structInfos.Store(rType, stInfo)
+	structInfos.Store(key, stInfo)
 
 	return stInfo.(*structInfo)
 }
