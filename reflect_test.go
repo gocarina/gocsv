@@ -2,8 +2,10 @@ package gocsv
 
 import (
 	"encoding/csv"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type cyclicCSVRow struct {
@@ -229,5 +231,71 @@ func TestUnexportedEmbeddedStructPointerIsIgnored(t *testing.T) {
 	}
 	if len(decoded) != 1 || decoded[0].unexportedEmbeddedBase != nil || decoded[0].Name != "b" {
 		t.Fatalf("UnmarshalString got %+v", decoded)
+	}
+}
+
+func TestIndexedStructMarshalers(t *testing.T) {
+	type row struct {
+		ID    int                       `csv:"id"`
+		Times []time.Time               `csv:"at" csv[]:"2"`
+		Codes [1]sampleTypeUnmarshaller `csv:"code" csv[]:"1"`
+	}
+	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	rows := []row{{
+		ID:    7,
+		Times: []time.Time{start, start.Add(time.Hour)},
+		Codes: [1]sampleTypeUnmarshaller{{val: "abc"}},
+	}}
+	const data = "id,at[0],at[1],code[0]\n7,2026-01-02T03:04:05Z,2026-01-02T04:04:05Z,abc\n"
+
+	got, err := MarshalString(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != data {
+		t.Errorf("MarshalString got %q, want %q", got, data)
+	}
+
+	var decoded []row
+	if err := UnmarshalString(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded, rows) {
+		t.Errorf("UnmarshalString got %#v, want %#v", decoded, rows)
+	}
+}
+
+type indexedMoney struct{ Amount, Currency string }
+
+func (m *indexedMoney) UnmarshalCSV(s string) error {
+	m.Amount = s
+	return nil
+}
+
+type indexedCode struct{ Value string }
+
+func (c indexedCode) MarshalCSV() (string, error) { return "code:" + c.Value, nil }
+
+type indexedDecodeOnly struct{}
+
+func (*indexedDecodeOnly) UnmarshalCSV(string) error { return nil }
+
+func TestIndexedStructPreservesExpandedColumns(t *testing.T) {
+	type order struct {
+		Prices []indexedMoney       `csv:"price" csv[]:"2"`
+		Codes  [1]indexedCode       `csv:"code" csv[]:"1"`
+		Empty  [1]indexedDecodeOnly `csv:"empty" csv[]:"1"`
+	}
+	rows := []order{{
+		Prices: []indexedMoney{{"10", "EUR"}, {"20", "USD"}},
+		Codes:  [1]indexedCode{{"abc"}},
+	}}
+	got, err := MarshalString(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "price[0].Amount,price[0].Currency,price[1].Amount,price[1].Currency,code[0].Value\n10,EUR,20,USD,abc\n"
+	if got != want {
+		t.Errorf("MarshalString got %q, want %q", got, want)
 	}
 }
