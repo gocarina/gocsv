@@ -315,6 +315,7 @@ func UnmarshalCSV(in CSVReader, out interface{}) error {
 }
 
 // UnmarshalCSVToMap parses a CSV of 2 columns into a map.
+// Pass a non-nil pointer to a map. The decoder replaces the map before reading data rows.
 func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	decoder := NewSimpleDecoderFromCSVReader(in)
 	header, err := decoder.GetCSVRow()
@@ -330,6 +331,9 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	}
 	if outType.Kind() != reflect.Map {
 		return fmt.Errorf("cannot use " + outType.String() + ", only map supported")
+	}
+	if !outValue.CanSet() {
+		return fmt.Errorf("cannot set %s: pass a pointer to the map", outType)
 	}
 	keyType := outType.Key()
 	valueType := outType.Elem()
