@@ -76,15 +76,13 @@ func validate(um *Unmarshaller, s interface{}, headers []string) error {
 		return ErrNoStructTags
 	}
 	csvHeadersLabels := make([]*fieldInfo, len(headers)) // Used to store the corresponding header <-> position in CSV
-	headerCount := map[string]int{}
+	var usedFields []bool
+	if ShouldAlignDuplicateHeadersWithStructFieldOrder {
+		usedFields = make([]bool, len(structInfo.Fields))
+	}
 	for i, csvColumnHeader := range headers {
-		curHeaderCount := headerCount[csvColumnHeader]
-		if fieldInfo := getCSVFieldPosition(csvColumnHeader, structInfo, curHeaderCount); fieldInfo != nil {
+		if fieldInfo := getCSVFieldPosition(csvColumnHeader, structInfo, usedFields); fieldInfo != nil {
 			csvHeadersLabels[i] = fieldInfo
-			if ShouldAlignDuplicateHeadersWithStructFieldOrder {
-				curHeaderCount++
-				headerCount[csvColumnHeader] = curHeaderCount
-			}
 		}
 	}
 

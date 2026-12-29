@@ -202,15 +202,13 @@ func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interf
 
 	csvHeadersLabels := make(map[int]*fieldInfo, len(outInnerStructInfo.Fields)) // Used to store the correspondance header <-> position in CSV
 
-	headerCount := map[string]int{}
+	var usedFields []bool
+	if ShouldAlignDuplicateHeadersWithStructFieldOrder {
+		usedFields = make([]bool, len(outInnerStructInfo.Fields))
+	}
 	for i, csvColumnHeader := range headers {
-		curHeaderCount := headerCount[csvColumnHeader]
-		if fieldInfo := getCSVFieldPosition(csvColumnHeader, outInnerStructInfo, curHeaderCount); fieldInfo != nil {
+		if fieldInfo := getCSVFieldPosition(csvColumnHeader, outInnerStructInfo, usedFields); fieldInfo != nil {
 			csvHeadersLabels[i] = fieldInfo
-			if ShouldAlignDuplicateHeadersWithStructFieldOrder {
-				curHeaderCount++
-				headerCount[csvColumnHeader] = curHeaderCount
-			}
 		}
 	}
 
@@ -294,15 +292,13 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 		return ErrNoStructTags
 	}
 	csvHeadersLabels := make(map[int]*fieldInfo, len(outInnerStructInfo.Fields)) // Used to store the correspondance header <-> position in CSV
-	headerCount := map[string]int{}
+	var usedFields []bool
+	if ShouldAlignDuplicateHeadersWithStructFieldOrder {
+		usedFields = make([]bool, len(outInnerStructInfo.Fields))
+	}
 	for i, csvColumnHeader := range headers {
-		curHeaderCount := headerCount[csvColumnHeader]
-		if fieldInfo := getCSVFieldPosition(csvColumnHeader, outInnerStructInfo, curHeaderCount); fieldInfo != nil {
+		if fieldInfo := getCSVFieldPosition(csvColumnHeader, outInnerStructInfo, usedFields); fieldInfo != nil {
 			csvHeadersLabels[i] = fieldInfo
-			if ShouldAlignDuplicateHeadersWithStructFieldOrder {
-				curHeaderCount++
-				headerCount[csvColumnHeader] = curHeaderCount
-			}
 		}
 	}
 	if err := maybeMissingStructFields(outInnerStructInfo.Fields, headers); err != nil {
@@ -520,14 +516,18 @@ func ensureOutCapacity(out *reflect.Value, csvLen int) error {
 	return nil
 }
 
-func getCSVFieldPosition(key string, structInfo *structInfo, curHeaderCount int) *fieldInfo {
-	matchedFieldCount := 0
-	for _, field := range structInfo.Fields {
-		if field.matchesKey(key) {
-			if matchedFieldCount >= curHeaderCount {
-				return &field
+// A header can match the same field through whitespace, aliases or partial tags.
+// With alignment enabled, consume each matching field only once per header row.
+func getCSVFieldPosition(key string, structInfo *structInfo, used []bool) *fieldInfo {
+	for i := range structInfo.Fields {
+		if used != nil && used[i] {
+			continue
+		}
+		if structInfo.Fields[i].matchesKey(key) {
+			if used != nil {
+				used[i] = true
 			}
-			matchedFieldCount++
+			return &structInfo.Fields[i]
 		}
 	}
 	return nil
