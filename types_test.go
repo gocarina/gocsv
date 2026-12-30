@@ -297,6 +297,28 @@ func TestDurationWithoutUnit(t *testing.T) {
 	}
 }
 
+type textOnlyValue struct {
+	v string
+}
+
+func (t *textOnlyValue) UnmarshalText(b []byte) error {
+	t.v = string(b)
+	return nil
+}
+
+func TestCanMarshalTextUnmarshalerOnly(t *testing.T) {
+	type row struct {
+		Val textOnlyValue `csv:"val"`
+	}
+	var got []row
+	if err := UnmarshalString("val\nhello\n", &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Val.v != "hello" {
+		t.Fatalf("got %+v, want Val.v=hello", got)
+	}
+}
+
 func TestToUintRejectsNonDecimalLiterals(t *testing.T) {
 	for _, input := range []string{"0x1p4", "1_0.5", "0x0.0p0", "0_0.0"} {
 		if u, err := toUint(input); err == nil {

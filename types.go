@@ -19,6 +19,7 @@ import (
 var (
 	marshalerType              = reflect.TypeOf(new(TypeMarshaller)).Elem()
 	textMarshalerType          = reflect.TypeOf(new(encoding.TextMarshaler)).Elem()
+	textUnmarshalerType        = reflect.TypeOf(new(encoding.TextUnmarshaler)).Elem()
 	unmarshalerType            = reflect.TypeOf(new(TypeUnmarshaller)).Elem()
 	unmarshalCSVWithFieldsType = reflect.TypeOf(new(TypeUnmarshalCSVWithFields)).Elem()
 )
@@ -518,6 +519,7 @@ func canMarshal(t reflect.Type) bool {
 	// Struct that implements any of the text or CSV marshaling interfaces
 	if t.Implements(marshalerType) ||
 		t.Implements(textMarshalerType) ||
+		t.Implements(textUnmarshalerType) ||
 		t.Implements(unmarshalerType) ||
 		t.Implements(unmarshalCSVWithFieldsType) {
 		return true
@@ -527,6 +529,7 @@ func canMarshal(t reflect.Type) bool {
 	t = reflect.PtrTo(t)
 	if t.Implements(marshalerType) ||
 		t.Implements(textMarshalerType) ||
+		t.Implements(textUnmarshalerType) ||
 		t.Implements(unmarshalerType) ||
 		t.Implements(unmarshalCSVWithFieldsType) {
 		return true
