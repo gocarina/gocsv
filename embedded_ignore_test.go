@@ -221,3 +221,51 @@ func TestExcludedCyclicEmbeddedStruct(t *testing.T) {
 		t.Fatalf("non-excluded cyclic embedded struct should still return cyclic error, got %v", err)
 	}
 }
+
+type EmbeddedNormalized struct {
+	Token string `csv:"token"`
+}
+
+func TestEmbeddedStructHeaderNormalizer(t *testing.T) {
+	// Like many custom normalizers, this one panics on an empty string.
+	gocsv.SetHeaderNormalizer(func(s string) string {
+		return strings.ToUpper(s[:1]) + s[1:]
+	})
+	defer gocsv.SetHeaderNormalizer(gocsv.DefaultNameNormalizer())
+
+	t.Run("untagged", func(t *testing.T) {
+		type row struct {
+			Name string `csv:"name"`
+			EmbeddedNormalized
+		}
+		assertEmbeddedNormalized(t, []row{{"alice", EmbeddedNormalized{"abc"}}}, "Name,Token\nalice,abc\n")
+	})
+
+	t.Run("tag without a name", func(t *testing.T) {
+		type row struct {
+			Name               string `csv:"name"`
+			EmbeddedNormalized `csv:",omitempty"`
+		}
+		assertEmbeddedNormalized(t, []row{{"alice", EmbeddedNormalized{"abc"}}}, "Name,Token\nalice,abc\n")
+	})
+
+	t.Run("ignored", func(t *testing.T) {
+		type row struct {
+			Name               string `csv:"name"`
+			EmbeddedNormalized `csv:"-"`
+		}
+		assertEmbeddedNormalized(t, []row{{"alice", EmbeddedNormalized{"abc"}}}, "Name\nalice\n")
+	})
+}
+
+func assertEmbeddedNormalized(t *testing.T, rows interface{}, want string) {
+	t.Helper()
+
+	got, err := gocsv.MarshalString(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("MarshalString got %q, want %q", got, want)
+	}
+}
