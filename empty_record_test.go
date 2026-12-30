@@ -2,6 +2,9 @@ package gocsv
 
 import (
 	"encoding/csv"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -184,5 +187,81 @@ func TestMarshalEmptyRowsKeepOrder(t *testing.T) {
 	}
 	if got, want := c.bytes.Len(), len("name\n")+n/2*len("\"\"\n")+n/2*len("x\n"); got != want {
 		t.Errorf("alternating rows: got %d bytes, want %d", got, want)
+	}
+}
+
+// TestCustomWriterKeepsLoneEmptyField covers the writer a caller builds through
+// SetCSVWriter rather than the default one. It has to keep the buffer csv.Writer
+// writes through, or the quoted record is never written and the row comes back
+// as a blank line.
+func TestCustomWriterKeepsLoneEmptyField(t *testing.T) {
+	defer SetCSVWriter(DefaultCSVWriter)
+	SetCSVWriter(func(out io.Writer) *SafeCSVWriter {
+		writer := NewSafeCSVWriterTo(out)
+		writer.Comma = '|'
+		return writer
+	})
+
+	in := []singleColumnRow{{Name: "x|y"}, {Name: ""}, {Name: "c"}}
+	path := filepath.Join(t.TempDir(), "rows.csv")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MarshalFile(&in, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "name\n\"x|y\"\n\"\"\nc\n"; string(raw) != want {
+		t.Errorf("marshaled: got %q, want %q", raw, want)
+	}
+
+	rf, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rf.Close()
+	var back []singleColumnRow
+	if err := UnmarshalFile(rf, &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != len(in) {
+		t.Fatalf("rows after round trip: got %d (%#v), want %d", len(back), back, len(in))
+	}
+	for i := range in {
+		if back[i] != in[i] {
+			t.Errorf("row %d: got %#v, want %#v", i, back[i], in[i])
+		}
+	}
+}
+
+// TestWriteAllKeepsLoneEmptyField covers WriteAll, which runs on the embedded
+// csv.Writer and would otherwise bypass Write and emit a blank line.
+func TestWriteAllKeepsLoneEmptyField(t *testing.T) {
+	var sb strings.Builder
+	w := DefaultCSVWriter(&sb)
+	if err := w.WriteAll([][]string{{"x"}, {""}, {"c"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		t.Fatal(err)
+	}
+	if want := "x\n\"\"\nc\n"; sb.String() != want {
+		t.Errorf("marshaled: got %q, want %q", sb.String(), want)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(sb.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 3 || len(records[1]) != 1 || records[1][0] != "" {
+		t.Errorf("records: got %#v, want three rows with an empty middle one", records)
 	}
 }

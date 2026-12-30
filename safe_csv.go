@@ -4,6 +4,7 @@ package gocsv
 import (
 	"bufio"
 	"encoding/csv"
+	"io"
 	"sync"
 )
 
@@ -20,10 +21,23 @@ type SafeCSVWriter struct {
 	m   sync.Mutex
 }
 
+// NewSafeCSVWriter wraps a csv.Writer the caller built. A csv.Writer keeps its
+// own buffer private, so this constructor cannot reach the writer underneath it
+// and a lone empty field is written as a blank line (see Write). Use
+// NewSafeCSVWriterTo when the record has to survive the round trip.
 func NewSafeCSVWriter(original *csv.Writer) *SafeCSVWriter {
 	return &SafeCSVWriter{
 		Writer: original,
 	}
+}
+
+// NewSafeCSVWriterTo builds the writer around out and keeps the buffer
+// csv.Writer writes through, which is what lets Write express a record
+// encoding/csv cannot: a single field that is empty. The default writer is
+// built this way; this is the constructor for a custom one.
+func NewSafeCSVWriterTo(out io.Writer) *SafeCSVWriter {
+	buf := bufio.NewWriter(out)
+	return newSafeCSVWriterFor(csv.NewWriter(buf), buf)
 }
 
 // newSafeCSVWriterFor keeps the buffer csv.Writer writes through, so that a
@@ -53,6 +67,18 @@ func (w *SafeCSVWriter) Write(row []string) error {
 		return nil
 	}
 	return w.Writer.Write(row)
+}
+
+// WriteAll writes every row through Write, so a lone empty field keeps its
+// place here too. The embedded csv.Writer.WriteAll would bypass it and write a
+// blank line instead.
+func (w *SafeCSVWriter) WriteAll(rows [][]string) error {
+	for _, row := range rows {
+		if err := w.Write(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // quotedEmptyRecord is the record encoding/csv cannot write.
