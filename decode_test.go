@@ -2127,3 +2127,47 @@ func Test_mismatchStructFields_reportsFieldsTaggedForOtherEncoders(t *testing.T)
 		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
 	}
 }
+
+func TestHeaderChecksUseDecodeMatchingRules(t *testing.T) {
+	type row struct {
+		Name string `csv:"name"`
+		Qty  int    `csv:"qty,partial"`
+	}
+	const input = " name ,item_qty,extra\nAda,3,unused\n"
+	want := row{Name: "Ada", Qty: 3}
+
+	t.Run("strict batch and streaming", func(t *testing.T) {
+		previous := FailIfUnmatchedStructTags
+		FailIfUnmatchedStructTags = true
+		t.Cleanup(func() { FailIfUnmatchedStructTags = previous })
+
+		var rows []row
+		if err := UnmarshalString(input, &rows); err != nil {
+			t.Error(err)
+		} else if len(rows) != 1 || rows[0] != want {
+			t.Errorf("UnmarshalString() decoded %#v, want %#v", rows, want)
+		}
+		stream := make(chan row, 1)
+		if err := UnmarshalStringToChan(input, stream); err != nil {
+			t.Error(err)
+		} else if got := <-stream; got != want {
+			t.Errorf("UnmarshalStringToChan() decoded %#v, want %#v", got, want)
+		}
+	})
+
+	t.Run("unmarshaller reports", func(t *testing.T) {
+		um, err := NewUnmarshaller(csv.NewReader(strings.NewReader(input)), row{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(um.MismatchedStructFields) != 0 {
+			t.Errorf("mismatched struct fields = %v, want none", um.MismatchedStructFields)
+		}
+		if !reflect.DeepEqual(um.MismatchedHeaders, []string{"extra"}) {
+			t.Errorf("mismatched headers = %v, want only extra", um.MismatchedHeaders)
+		}
+		if got, err := um.Read(); err != nil || got != want {
+			t.Errorf("Read() = %#v, %v, want %#v", got, err, want)
+		}
+	})
+}
