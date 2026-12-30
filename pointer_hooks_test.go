@@ -139,7 +139,7 @@ func TestPointerRowHookErrorHandler(t *testing.T) {
 				var calls int
 				rows, err := tc.run(func(pe *csv.ParseError) bool {
 					calls++
-					if pe.Line != 2 || pe.Column != 2 || !errors.Is(pe, errPointerHook) {
+					if pe.StartLine != 2 || pe.Line != 2 || pe.Column != 2 || !errors.Is(pe, errPointerHook) {
 						t.Fatalf("unexpected hook error: %v", pe)
 					}
 					return proceed

@@ -157,6 +157,12 @@ func convertTo(file *multipart.File) io.Reader {
 	return io.Reader(*file)
 }
 
+// Decoders provide records, not physical line offsets. Use the logical
+// record number for both positions on errors generated during conversion.
+func fieldConversionError(record, column int, err error) *csv.ParseError {
+	return &csv.ParseError{StartLine: record, Line: record, Column: column, Err: err}
+}
+
 func readTo(decoder Decoder, out interface{}) error {
 	return readToWithErrorHandler(decoder, nil, out)
 }
@@ -233,13 +239,9 @@ func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interf
 					continue
 				}
 				if err := fieldTypeUnmarshallerWithKeys.UnmarshalCSVWithFields(headers[j], csvColumnContent); err != nil {
-					parseError := csv.ParseError{
-						Line:   i + 2, //add 2 to account for the header & 0-indexing of arrays
-						Column: j + 1,
-						Err:    err,
-					}
-					if errHandler == nil || !errHandler(&parseError) {
-						return &parseError
+					parseError := fieldConversionError(i+2, j+1, err)
+					if errHandler == nil || !errHandler(parseError) {
+						return parseError
 					}
 				}
 				continue
@@ -251,13 +253,9 @@ func readToWithErrorHandler(decoder Decoder, errHandler ErrorHandler, out interf
 					value = fieldInfo.defaultValue
 				}
 				if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
-					parseError := csv.ParseError{
-						Line:   i + 2, //add 2 to account for the header & 0-indexing of arrays
-						Column: j + 1,
-						Err:    err,
-					}
-					if errHandler == nil || !errHandler(&parseError) {
-						return &parseError
+					parseError := fieldConversionError(i+2, j+1, err)
+					if errHandler == nil || !errHandler(parseError) {
+						return parseError
 					}
 				}
 			}
@@ -340,13 +338,9 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 					continue
 				}
 				if err := fieldTypeUnmarshallerWithKeys.UnmarshalCSVWithFields(headers[j], csvColumnContent); err != nil {
-					parseError := csv.ParseError{
-						Line:   i + 2, //add 2 to account for the header & 0-indexing of arrays
-						Column: j + 1,
-						Err:    err,
-					}
-					if errHandler == nil || !errHandler(&parseError) {
-						return &parseError
+					parseError := fieldConversionError(i+2, j+1, err)
+					if errHandler == nil || !errHandler(parseError) {
+						return parseError
 					}
 				}
 
@@ -361,12 +355,7 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 				}
 
 				if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
-					parseError := &csv.ParseError{
-						Line:   i + 2, //add 2 to account for the header & 0-indexing of arrays
-						Column: j + 1,
-						Err:    err,
-					}
-
+					parseError := fieldConversionError(i+2, j+1, err)
 					if errHandler == nil || !errHandler(parseError) {
 						return parseError
 					}
@@ -421,11 +410,7 @@ func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
 				value = fieldInfo.defaultValue
 			}
 			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
-				return &csv.ParseError{
-					Line:   i + 1,
-					Column: j + 1,
-					Err:    err,
-				}
+				return fieldConversionError(i+1, j+1, err)
 			}
 		}
 		outValue.Send(outInner)
@@ -476,11 +461,7 @@ func readToWithoutHeaders(decoder Decoder, out interface{}) error {
 				value = fieldInfo.defaultValue
 			}
 			if err := setInnerField(&outInner, outInnerWasPointer, fieldInfo.IndexChain, value, fieldInfo.omitEmpty); err != nil { // Set field of struct
-				return &csv.ParseError{
-					Line:   i + 1,
-					Column: j + 1,
-					Err:    err,
-				}
+				return fieldConversionError(i+1, j+1, err)
 			}
 		}
 		outValue.Index(i).Set(outInner)

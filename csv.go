@@ -315,6 +315,7 @@ func UnmarshalCSV(in CSVReader, out interface{}) error {
 }
 
 // UnmarshalCSVToMap parses a CSV of 2 columns into a map.
+// Pass a non-nil pointer to a map. The decoder replaces the map before reading data rows.
 func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	decoder := NewSimpleDecoderFromCSVReader(in)
 	header, err := decoder.GetCSVRow()
@@ -330,6 +331,9 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 	}
 	if outType.Kind() != reflect.Map {
 		return fmt.Errorf("cannot use " + outType.String() + ", only map supported")
+	}
+	if !outValue.CanSet() {
+		return fmt.Errorf("cannot set %s: pass a pointer to the map", outType)
 	}
 	keyType := outType.Key()
 	valueType := outType.Elem()
@@ -432,17 +436,17 @@ func (r unmarshalResult) get() error {
 // The func must look like func(Struct). If its last return value is an error,
 // the parser is drained without further callback calls before returning that error.
 func UnmarshalToCallback(in io.Reader, f interface{}) error {
-	return unmarshalToCallback(in, f, false)
+	return unmarshalToCallback(f, false, func(c interface{}) error { return UnmarshalToChan(in, c) })
 }
 
 // UnmarshalToCallbackWithoutHeaders decodes every record, including the first,
 // by struct field order. It accepts the same callbacks as UnmarshalToCallback.
 // An empty CSV returns ErrEmptyCSVFile without calling f.
 func UnmarshalToCallbackWithoutHeaders(in io.Reader, f interface{}) error {
-	return unmarshalToCallback(in, f, true)
+	return unmarshalToCallback(f, true, func(c interface{}) error { return UnmarshalToChanWithoutHeaders(in, c) })
 }
 
-func unmarshalToCallback(in io.Reader, f interface{}, withoutHeaders bool) error {
+func unmarshalToCallback(f interface{}, withoutHeaders bool, readRows func(interface{}) error) error {
 	valueFunc := reflect.ValueOf(f)
 	if valueFunc.Kind() != reflect.Func || valueFunc.IsNil() {
 		return fmt.Errorf("the given callback must be a non-nil function")
@@ -451,15 +455,11 @@ func unmarshalToCallback(in io.Reader, f interface{}, withoutHeaders bool) error
 	if t.NumIn() != 1 {
 		return fmt.Errorf("the given function must have exactly one parameter")
 	}
-	readRows := UnmarshalToChan
-	if withoutHeaders {
-		readRows = UnmarshalToChanWithoutHeaders
-	}
 	cerr := make(chan unmarshalResult)
 	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
 	go func() {
 		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: readRows(in, c.Interface())}
+		cerr <- unmarshalResult{err: readRows(c.Interface())}
 	}()
 	var callbackErr error
 	seenRow := false
@@ -491,35 +491,10 @@ func unmarshalToCallback(in io.Reader, f interface{}, withoutHeaders bool) error
 }
 
 // UnmarshalDecoderToCallback parses the CSV from the decoder and send each value to the given func f.
-// The func must look like func(Struct).
+// The func must look like func(Struct). If its last return value is an error,
+// the parser is drained without further callback calls before returning that error.
 func UnmarshalDecoderToCallback(in SimpleDecoder, f interface{}) error {
-	valueFunc := reflect.ValueOf(f)
-	if valueFunc.Kind() != reflect.Func || valueFunc.IsNil() {
-		return fmt.Errorf("the given callback must be a non-nil function")
-	}
-	t := valueFunc.Type()
-	if t.NumIn() != 1 {
-		return fmt.Errorf("the given function must have exactly one parameter")
-	}
-	cerr := make(chan unmarshalResult)
-	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
-	go func() {
-		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: UnmarshalDecoderToChan(in, c.Interface())}
-	}()
-	for {
-		select {
-		case res := <-cerr:
-			return res.get()
-		default:
-		}
-		v, notClosed := c.Recv()
-		if !notClosed || v.Interface() == nil {
-			break
-		}
-		valueFunc.Call([]reflect.Value{v})
-	}
-	return (<-cerr).get()
+	return unmarshalToCallback(f, false, func(c interface{}) error { return UnmarshalDecoderToChan(in, c) })
 }
 
 // UnmarshalBytesToCallback parses the CSV from the bytes and send each value to the given func f.

@@ -62,6 +62,23 @@ func TestUnmarshalToCallbackWithErrorPreservesFirstError(t *testing.T) {
 	}
 }
 
+func TestUnmarshalDecoderToCallbackErrorDrainsParser(t *testing.T) {
+	for _, tail := range []string{"", "second\nthird\n", "\"bad\n"} {
+		want := errors.New("stop callback")
+		reader := &callbackEOFReader{strings.NewReader("value\nfirst\n" + tail), make(chan struct{})}
+		calls := 0
+		err := UnmarshalDecoderToCallback(NewSimpleDecoderFromCSVReader(DefaultCSVReader(reader)), func(callbackErrorRecord) error { calls++; return want })
+		if err != want || calls != 1 {
+			t.Fatalf("tail %q: got err=%v calls=%d, want %v and 1 call", tail, err, calls, want)
+		}
+		select {
+		case <-reader.eof:
+		default:
+			t.Fatalf("tail %q: parser was abandoned before reaching EOF", tail)
+		}
+	}
+}
+
 type callbackPanicRecord struct {
 	Err error `csv:"err"`
 }

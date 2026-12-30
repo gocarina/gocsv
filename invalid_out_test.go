@@ -61,6 +61,30 @@ func TestUnmarshalNilOut(t *testing.T) {
 	}
 }
 
+func TestUnmarshalCSVToMapRequiresPointer(t *testing.T) {
+	unmarshal := func(out interface{}) error {
+		return UnmarshalCSVToMap(DefaultCSVReader(strings.NewReader("sku,qty\nA,12\n")), out)
+	}
+
+	var stock map[string]int
+	if err := unmarshal(stock); err == nil {
+		t.Error("expected an error for a nil map passed by value")
+	}
+	stock = map[string]int{"B": 3}
+	if err := unmarshal(stock); err == nil {
+		t.Error("expected an error for a populated map passed by value")
+	}
+	if len(stock) != 1 || stock["B"] != 3 {
+		t.Fatalf("invalid destination was modified: %v", stock)
+	}
+	if err := unmarshal(&stock); err != nil {
+		t.Fatal(err)
+	}
+	if len(stock) != 1 || stock["A"] != 12 {
+		t.Errorf("expected replacement of the destination map, got %v", stock)
+	}
+}
+
 func TestUnmarshalChannelDestinations(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
