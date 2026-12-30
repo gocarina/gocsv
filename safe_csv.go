@@ -71,14 +71,17 @@ func (w *SafeCSVWriter) Write(row []string) error {
 
 // WriteAll writes every row through Write, so a lone empty field keeps its
 // place here too. The embedded csv.Writer.WriteAll would bypass it and write a
-// blank line instead.
+// blank line instead. Like csv.Writer.WriteAll, it flushes before returning and
+// reports what the destination said, so a caller that relies on WriteAll to
+// flush still gets its bytes and its write errors.
 func (w *SafeCSVWriter) WriteAll(rows [][]string) error {
 	for _, row := range rows {
 		if err := w.Write(row); err != nil {
 			return err
 		}
 	}
-	return nil
+	w.Flush()
+	return w.Error()
 }
 
 // quotedEmptyRecord is the record encoding/csv cannot write.

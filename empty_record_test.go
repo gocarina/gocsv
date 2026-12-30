@@ -1,7 +1,9 @@
 package gocsv
 
 import (
+	"bytes"
 	"encoding/csv"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -249,10 +251,6 @@ func TestWriteAllKeepsLoneEmptyField(t *testing.T) {
 	if err := w.WriteAll([][]string{{"x"}, {""}, {"c"}}); err != nil {
 		t.Fatal(err)
 	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		t.Fatal(err)
-	}
 	if want := "x\n\"\"\nc\n"; sb.String() != want {
 		t.Errorf("marshaled: got %q, want %q", sb.String(), want)
 	}
@@ -263,5 +261,40 @@ func TestWriteAllKeepsLoneEmptyField(t *testing.T) {
 	}
 	if len(records) != 3 || len(records[1]) != 1 || records[1][0] != "" {
 		t.Errorf("records: got %#v, want three rows with an empty middle one", records)
+	}
+}
+
+// TestWriteAllFlushesOnReturn covers the flush csv.Writer.WriteAll does itself.
+// Nothing here calls Flush: a caller that relies on WriteAll to flush has to
+// get its bytes, otherwise the records never reach the destination.
+func TestWriteAllFlushesOnReturn(t *testing.T) {
+	var buf bytes.Buffer
+	w := DefaultCSVWriter(&buf)
+	if err := w.WriteAll([][]string{{"a"}, {"b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "a\nb\n"; buf.String() != want {
+		t.Errorf("after WriteAll: got %q, want %q", buf.String(), want)
+	}
+}
+
+// errWriter fails every write and counts the calls it got.
+type errWriter struct{ calls int }
+
+func (e *errWriter) Write(p []byte) (int, error) { e.calls++; return 0, errWriteAllDest }
+
+var errWriteAllDest = errors.New("destination refused the write")
+
+// TestWriteAllReportsWriteError covers the error half of the same contract: a
+// destination that refuses the write is not a nil return from WriteAll.
+func TestWriteAllReportsWriteError(t *testing.T) {
+	dst := &errWriter{}
+	w := DefaultCSVWriter(dst)
+	err := w.WriteAll([][]string{{"a"}, {"b"}})
+	if err == nil {
+		t.Fatalf("WriteAll returned nil on a destination that refused every write (%d calls)", dst.calls)
+	}
+	if dst.calls == 0 {
+		t.Errorf("destination got no writes at all")
 	}
 }
