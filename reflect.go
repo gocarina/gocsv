@@ -114,15 +114,23 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 		}
 		isExpandableStruct := fieldType.Kind() == reflect.Struct && !canMarshal(fieldType)
 
+		var filteredInfo *fieldInfo
+		var filteredTags []string
+		// an embedded struct has no name of its own, so without one in its tag there
+		// is nothing to filter and the header normalizer must not get an empty string
+		tagName := strings.Split(field.Tag.Get(TagName), TagSeparator)[0]
+		if !field.Anonymous || strings.TrimSpace(tagName) != "" {
+			filteredInfo, filteredTags = filterTags(TagName, indexChain, field)
+		}
+		if len(filteredTags) == 1 && filteredTags[0] == "-" {
+			// ignore fields and structs with - tag
+			continue
+		}
+
 		var currFieldInfo *fieldInfo
 		if !field.Anonymous {
-			filteredTags := []string{}
-			currFieldInfo, filteredTags = filterTags(TagName, indexChain, field)
-
-			if len(filteredTags) == 1 && filteredTags[0] == "-" {
-				// ignore nested structs with - tag
-				continue
-			} else if isExpandableStruct && len(filteredTags) == 1 && filteredTags[0] == "." {
+			currFieldInfo = filteredInfo
+			if isExpandableStruct && len(filteredTags) == 1 && filteredTags[0] == "." {
 				// inline nested structs with . tag
 				currFieldInfo.inline = true
 				currFieldInfo.keys = parentKeys
