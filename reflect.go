@@ -114,8 +114,17 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 		}
 		isExpandableStruct := fieldType.Kind() == reflect.Struct && !canMarshal(fieldType)
 
+		// An embedded field is normally only expanded, but one with nothing to expand
+		// (a named non-struct type, or a struct such as time.Time that marshals to a
+		// single value) is a column when its tag names one.
+		isColumn := !field.Anonymous
+		if field.Anonymous && !isExpandableStruct {
+			_, names := filterTags(TagName, indexChain, field)
+			isColumn = len(names) > 0 && names[0] != ""
+		}
+
 		var currFieldInfo *fieldInfo
-		if !field.Anonymous {
+		if isColumn {
 			filteredTags := []string{}
 			currFieldInfo, filteredTags = filterTags(TagName, indexChain, field)
 
