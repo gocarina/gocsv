@@ -204,7 +204,7 @@ func getInnerField(outInner reflect.Value, outInnerWasPointer bool, index []int)
 
 		item := oi.Index(i)
 		if len(index) > 1 {
-			return getInnerField(item, false, index[1:])
+			return getInnerField(item, item.Kind() == reflect.Ptr, index[1:])
 		}
 		return getFieldAsString(item)
 	}

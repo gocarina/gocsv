@@ -1,6 +1,7 @@
 package gocsv
 
 import (
+	"encoding"
 	"errors"
 	"fmt"
 	"reflect"
@@ -176,13 +177,20 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 				arrayLength, _ = strconv.Atoi(arrayTag)
 			}
 
+			// pointers to plain structs are expanded like the structs themselves
+			elemType := field.Type.Elem()
+			if arrayLength > 0 && elemType.Kind() == reflect.Ptr && elemType.Elem().Kind() == reflect.Struct &&
+				!canMarshal(elemType.Elem()) && !reflect.PtrTo(elemType.Elem()).Implements(textUnmarshalerType) {
+				elemType = elemType.Elem()
+			}
+
 			// slices or arrays of Struct get special handling
-			if field.Type.Elem().Kind() == reflect.Struct {
+			if elemType.Kind() == reflect.Struct {
 				// if no special csv[] tag was supplied, just include the field directly
 				if arrayLength == -1 {
 					fieldsList = append(fieldsList, *currFieldInfo)
 				} else {
-					fieldInfos, err := getFieldInfos(field.Type.Elem(), []int{}, []string{}, ancestors)
+					fieldInfos, err := getFieldInfos(elemType, []int{}, []string{}, ancestors)
 					if err != nil {
 						return nil, err
 					}
@@ -299,6 +307,8 @@ func getConcreteReflectValueAndType(in interface{}) (reflect.Value, reflect.Type
 	}
 	return value, value.Type(), nil
 }
+
+var textUnmarshalerType = reflect.TypeOf((*encoding.TextUnmarshaler)(nil)).Elem()
 
 var errorInterface = reflect.TypeOf((*error)(nil)).Elem()
 
