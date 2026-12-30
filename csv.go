@@ -408,45 +408,21 @@ func UnmarshalBytesToChan(in []byte, c interface{}) error {
 	return UnmarshalToChan(bytes.NewReader(in), c)
 }
 
-// unmarshalResult is the result of a decode that runs in its own goroutine.
-type unmarshalResult struct {
-	err      error
-	panicked bool
-	value    interface{}
-}
-
-// forwardPanic sends a panic of the goroutine that decodes on res.
-// It must be deferred in that goroutine.
-func forwardPanic(res chan<- unmarshalResult) {
-	if r := recover(); r != nil {
-		res <- unmarshalResult{panicked: true, value: r}
-	}
-}
-
-// get returns the error of the decode. If the decode panicked, get panics with the
-// same value in the caller's goroutine, so the caller can recover it as with Unmarshal.
-func (r unmarshalResult) get() error {
-	if r.panicked {
-		panic(r.value)
-	}
-	return r.err
-}
-
-// UnmarshalToCallback parses the CSV from the reader and send each value to the given func f.
+// UnmarshalToCallback calls f for each decoded row before decoding the next row.
 // The func must look like func(Struct). If its last return value is an error,
 // the parser is drained without further callback calls before returning that error.
 func UnmarshalToCallback(in io.Reader, f interface{}) error {
-	return unmarshalToCallback(f, false, func(c interface{}) error { return UnmarshalToChan(in, c) })
+	return unmarshalToCallback(f, false, func() SimpleDecoder { return newSimpleDecoderFromReader(in) })
 }
 
 // UnmarshalToCallbackWithoutHeaders decodes every record, including the first,
 // by struct field order. It accepts the same callbacks as UnmarshalToCallback.
 // An empty CSV returns ErrEmptyCSVFile without calling f.
 func UnmarshalToCallbackWithoutHeaders(in io.Reader, f interface{}) error {
-	return unmarshalToCallback(f, true, func(c interface{}) error { return UnmarshalToChanWithoutHeaders(in, c) })
+	return unmarshalToCallback(f, true, func() SimpleDecoder { return newSimpleDecoderFromReader(in) })
 }
 
-func unmarshalToCallback(f interface{}, withoutHeaders bool, readRows func(interface{}) error) error {
+func unmarshalToCallback(f interface{}, withoutHeaders bool, decoder func() SimpleDecoder) error {
 	valueFunc := reflect.ValueOf(f)
 	if valueFunc.Kind() != reflect.Func || valueFunc.IsNil() {
 		return fmt.Errorf("the given callback must be a non-nil function")
@@ -455,22 +431,12 @@ func unmarshalToCallback(f interface{}, withoutHeaders bool, readRows func(inter
 	if t.NumIn() != 1 {
 		return fmt.Errorf("the given function must have exactly one parameter")
 	}
-	cerr := make(chan unmarshalResult)
-	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
-	go func() {
-		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: readRows(c.Interface())}
-	}()
 	var callbackErr error
 	seenRow := false
-	for {
-		v, ok := c.Recv()
-		if !ok {
-			break
-		}
+	emit := func(v reflect.Value) {
 		seenRow = true
 		if callbackErr != nil {
-			continue // Drain the producer without invoking the callback again.
+			return // Drain the decoder without invoking the callback again.
 		}
 		callResults := valueFunc.Call([]reflect.Value{v})
 		// Preserve a callback error while allowing the producer to finish.
@@ -480,7 +446,12 @@ func unmarshalToCallback(f interface{}, withoutHeaders bool, readRows func(inter
 			}
 		}
 	}
-	err := (<-cerr).get()
+	var err error
+	if withoutHeaders {
+		err = decodeRowsWithoutHeaders(decoder(), t.In(0), emit)
+	} else {
+		err = decodeRows(decoder(), nil, t.In(0), emit)
+	}
 	if callbackErr != nil {
 		return callbackErr
 	}
@@ -490,11 +461,11 @@ func unmarshalToCallback(f interface{}, withoutHeaders bool, readRows func(inter
 	return err
 }
 
-// UnmarshalDecoderToCallback parses the CSV from the decoder and send each value to the given func f.
+// UnmarshalDecoderToCallback calls f for each decoded row before decoding the next row.
 // The func must look like func(Struct). If its last return value is an error,
 // the parser is drained without further callback calls before returning that error.
 func UnmarshalDecoderToCallback(in SimpleDecoder, f interface{}) error {
-	return unmarshalToCallback(f, false, func(c interface{}) error { return UnmarshalDecoderToChan(in, c) })
+	return unmarshalToCallback(f, false, func() SimpleDecoder { return in })
 }
 
 // UnmarshalBytesToCallback parses the CSV from the bytes and send each value to the given func f.

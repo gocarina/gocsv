@@ -273,13 +273,14 @@ func filterTags(tagName string, indexChain []int, field reflect.StructField) (*f
 }
 
 func getConcreteContainerInnerType(in reflect.Type) (inInnerWasPointer bool, inInnerType reflect.Type) {
-	inInnerType = in.Elem()
-	inInnerWasPointer = false
-	if inInnerType.Kind() == reflect.Ptr {
-		inInnerWasPointer = true
-		inInnerType = inInnerType.Elem()
+	return concreteRowType(in.Elem())
+}
+
+func concreteRowType(t reflect.Type) (bool, reflect.Type) {
+	if t.Kind() == reflect.Ptr {
+		return true, t.Elem()
 	}
-	return inInnerWasPointer, inInnerType
+	return false, t
 }
 
 // ErrNilValue is returned when an argument that must hold a value holds none:
