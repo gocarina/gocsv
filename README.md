@@ -239,7 +239,7 @@ func main() {
 		panic(err)
 	}
 
-	writer := gocsv.NewSafeCSVWriter(csv.NewWriter(os.Stdout))
+	writer := gocsv.NewSafeCSVWriterTo(os.Stdout)
 	if err := gocsv.MarshalCSV(rows, writer); err != nil {
 		panic(err)
 	}
@@ -290,9 +290,9 @@ func main() {
         ...
 
         gocsv.SetCSVWriter(func(out io.Writer) *gocsv.SafeCSVWriter {
-            writer := csv.NewWriter(out)
+            writer := gocsv.NewSafeCSVWriterTo(out)
             writer.Comma = '|'
-            return gocsv.NewSafeCSVWriter(writer)
+            return writer
         })
 
         ...

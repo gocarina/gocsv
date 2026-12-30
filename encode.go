@@ -83,6 +83,14 @@ func writeDynamicRows(writer CSVWriter, omitHeaders bool, source string, first r
 		}
 		val = addressableRow(val)
 		isPointer := val.Kind() == reflect.Ptr
+		if isPointer && val.IsNil() {
+			// A nil row is a placeholder, not a row of empty values: it keeps the
+			// record it has always written, one empty field per column.
+			if err := writeEmptyRecord(writer, len(info.Fields)); err != nil {
+				return err
+			}
+			continue
+		}
 		for j, field := range info.Fields {
 			value, err := getInnerField(val, isPointer, field.IndexChain)
 			if err != nil {
@@ -150,6 +158,14 @@ func writeTo(writer CSVWriter, in interface{}, omitHeaders bool) error {
 	inLen := inValue.Len()
 	for i := 0; i < inLen; i++ { // Iterate over container rows
 		row := addressableRow(inValue.Index(i))
+		if inInnerWasPointer && row.IsNil() {
+			// A nil row is a placeholder, not a row of empty values: it keeps the
+			// record it has always written, one empty field per column.
+			if err := writeEmptyRecord(writer, len(inInnerStructInfo.Fields)); err != nil {
+				return err
+			}
+			continue
+		}
 		for j, fieldInfo := range inInnerStructInfo.Fields {
 			csvHeadersLabels[j] = ""
 			inInnerFieldValue, err := getInnerField(row, inInnerWasPointer, fieldInfo.IndexChain) // Get the correct field header <-> position
