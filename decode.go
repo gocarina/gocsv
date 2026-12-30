@@ -275,14 +275,17 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 		return err
 	}
 	defer outValue.Close()
+	return decodeRows(decoder, errHandler, outType.Elem(), outValue.Send)
+}
 
+func decodeRows(decoder SimpleDecoder, errHandler ErrorHandler, rowType reflect.Type, emit func(reflect.Value)) error {
 	headers, err := decoder.GetCSVRow()
 	if err != nil {
 		return err
 	}
 	headers = normalizeHeaders(headers)
 
-	outInnerWasPointer, outInnerType := getConcreteContainerInnerType(outType) // Get the concrete inner type (not pointer) (Container<"?">)
+	outInnerWasPointer, outInnerType := concreteRowType(rowType)
 	if err := ensureOutInnerType(outInnerType); err != nil {
 		return err
 	}
@@ -363,7 +366,7 @@ func readEach(decoder SimpleDecoder, errHandler ErrorHandler, c interface{}) err
 			}
 		}
 
-		outValue.Send(outInner)
+		emit(outInner)
 		i++
 	}
 	return nil
@@ -378,8 +381,11 @@ func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
 		return err
 	}
 	defer outValue.Close()
+	return decodeRowsWithoutHeaders(decoder, outType.Elem(), outValue.Send)
+}
 
-	outInnerWasPointer, outInnerType := getConcreteContainerInnerType(outType) // Get the concrete inner type (not pointer) (Container<"?">)
+func decodeRowsWithoutHeaders(decoder SimpleDecoder, rowType reflect.Type, emit func(reflect.Value)) error {
+	outInnerWasPointer, outInnerType := concreteRowType(rowType)
 	if err := ensureOutInnerType(outInnerType); err != nil {
 		return err
 	}
@@ -413,7 +419,7 @@ func readEachWithoutHeaders(decoder SimpleDecoder, c interface{}) error {
 				return fieldConversionError(i+1, j+1, err)
 			}
 		}
-		outValue.Send(outInner)
+		emit(outInner)
 		i++
 	}
 	return nil

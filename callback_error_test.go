@@ -12,6 +12,35 @@ type callbackErrorRecord struct {
 	Value string `csv:"value"`
 }
 
+func TestCallbackPanicLeavesNextRowUnread(t *testing.T) {
+	decoder := newSimpleDecoderFromReader(strings.NewReader("value\nfirst\nsecond\n"))
+	got := recoverValue(func() {
+		_ = UnmarshalDecoderToCallback(decoder, func(row callbackErrorRecord) {
+			panic(row.Value)
+		})
+	})
+	if got != "first" {
+		t.Fatalf("got panic %v, want first", got)
+	}
+	row, err := decoder.GetCSVRow()
+	if err != nil || len(row) != 1 || row[0] != "second" {
+		t.Fatalf("next row = %v, %v, want [second], nil", row, err)
+	}
+}
+
+func TestCallbackLargeValue(t *testing.T) {
+	// A callback can take a value larger than the 64 KiB channel element limit.
+	type record struct {
+		Value string        `csv:"value"`
+		Pad   [1 << 16]byte `csv:"-"`
+	}
+	var got string
+	err := UnmarshalStringToCallback("value\nfirst\n", func(row record) { got = row.Value })
+	if err != nil || got != "first" {
+		t.Fatalf("got %q, %v, want first, nil", got, err)
+	}
+}
+
 type callbackEOFReader struct {
 	io.Reader
 	eof chan struct{}
