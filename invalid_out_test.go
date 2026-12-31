@@ -147,3 +147,28 @@ func TestMarshalNilValue(t *testing.T) {
 		t.Fatalf("Marshal(nil *[]T) err = %v, want ErrNilValue", err)
 	}
 }
+
+func TestUnmarshalArrayDestination(t *testing.T) {
+	const input = "a,b\n1,2\n"
+	var rows [1]invalidOutRow
+	t.Run("with headers", func(t *testing.T) {
+		if err := UnmarshalString(input, rows); err == nil {
+			t.Error("expected an error for an array passed by value")
+		}
+	})
+	t.Run("without headers", func(t *testing.T) {
+		if err := UnmarshalWithoutHeaders(strings.NewReader("1,2\n"), rows); err == nil {
+			t.Error("expected an error for an array passed by value")
+		}
+	})
+
+	if err := UnmarshalString("a,b\n", rows); err != nil {
+		t.Fatalf("header-only input: %v", err)
+	}
+	if err := UnmarshalString(input, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows[0] != (invalidOutRow{"1", "2"}) {
+		t.Errorf("unexpected array row: %v", rows[0])
+	}
+}

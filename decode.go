@@ -501,8 +501,11 @@ func ensureOutInnerType(outInnerType reflect.Type) error {
 func ensureOutCapacity(out *reflect.Value, csvLen int) error {
 	switch out.Kind() {
 	case reflect.Array:
-		if out.Len() < csvLen-1 { // Array is not big enough to hold the CSV content (arrays are not addressable)
+		if out.Len() < csvLen-1 {
 			return fmt.Errorf("array capacity problem: cannot store %d %s in %s", csvLen-1, out.Type().Elem().String(), out.Type().String())
+		}
+		if csvLen > 1 && !out.CanSet() {
+			return fmt.Errorf("cannot set %s: pass a pointer to the array", out.Type())
 		}
 	case reflect.Slice:
 		if !out.CanAddr() && out.Len() < csvLen-1 { // Slice is not big enough tho hold the CSV content and is not addressable
