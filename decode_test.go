@@ -2127,3 +2127,38 @@ func Test_mismatchStructFields_reportsFieldsTaggedForOtherEncoders(t *testing.T)
 		t.Fatalf("expected ErrUnmatchedStructTags for a csv tag with no column, got %v", err)
 	}
 }
+
+func TestUnmatchedTagsInIndexedStructs(t *testing.T) {
+	type item struct {
+		ID     string `csv:"id"`
+		Active bool   `json:"active"`
+	}
+	type order struct {
+		Items [2]item `csv:"item" csv[]:"2"`
+	}
+	previous := FailIfUnmatchedStructTags
+	FailIfUnmatchedStructTags = true
+	t.Cleanup(func() { FailIfUnmatchedStructTags = previous })
+
+	const input = "item[0].id,item[1].id\nA,B\n"
+	var orders []order
+	if err := UnmarshalString(input, &orders); err != nil {
+		t.Fatal(err)
+	}
+	if len(orders) != 1 || orders[0].Items[0].ID != "A" || orders[0].Items[1].ID != "B" {
+		t.Fatalf("decoded orders = %+v", orders)
+	}
+
+	um, err := NewUnmarshaller(csv.NewReader(strings.NewReader(input)), order{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"item[0].Active", "item[1].Active"}
+	if !reflect.DeepEqual(um.MismatchedStructFields, want) {
+		t.Errorf("MismatchedStructFields = %v, want %v", um.MismatchedStructFields, want)
+	}
+
+	if err := UnmarshalString("item[0].id\nA\n", &orders); !errors.Is(err, ErrUnmatchedStructTags) {
+		t.Errorf("missing item[1].id: got %v, want ErrUnmatchedStructTags", err)
+	}
+}
