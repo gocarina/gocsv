@@ -46,17 +46,10 @@ func (f fieldInfo) matchesKey(key string) bool {
 	return false
 }
 
-// zwchs is Zero Width Characters map
-var zwchs = map[rune]struct{}{
-	'\u200B': {}, // zero width space (U+200B)
-	'\uFEFF': {}, // zero width no-break space (U+FEFF)
-	'\u200D': {}, // zero width joiner (U+200D)
-	'\u200C': {}, // zero width non-joiner (U+200C)
-}
-
 func removeZeroWidthChars(s string) string {
 	return strings.Map(func(r rune) rune {
-		if _, ok := zwchs[r]; ok {
+		switch r {
+		case '\u200B', '\uFEFF', '\u200D', '\u200C':
 			return -1
 		}
 		return r
