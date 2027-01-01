@@ -202,6 +202,7 @@ func getFieldInfos(rType reflect.Type, parentIndexChain []int, parentKeys []stri
 								omitEmpty:    childFieldInfo.omitEmpty,
 								defaultValue: childFieldInfo.defaultValue,
 								partial:      childFieldInfo.partial,
+								otherTag:     childFieldInfo.otherTag,
 							}
 
 							// create cartesian product of keys
