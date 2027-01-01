@@ -361,9 +361,25 @@ func setField(field reflect.Value, value string, omitEmpty bool) error {
 			// A time.Duration is written with its String method, e.g. 1m30s. A number without
 			// a unit is still read as nanoseconds below.
 			if field.Type() == durationType {
-				if d, err := time.ParseDuration(strings.TrimSpace(value)); err == nil {
+				s := strings.TrimSpace(value)
+				d, err := time.ParseDuration(s)
+				if err == nil {
 					field.SetInt(int64(d))
 					return nil
+				}
+				// toInt accepts the prefix before a dot in malformed input.
+				// Only fall back to nanoseconds for a unitless decimal.
+				if strings.ContainsAny(s, ".eE") {
+					n, numErr := strconv.ParseFloat(s, 64)
+					if errors.Is(numErr, strconv.ErrSyntax) || strings.ContainsAny(s, "xX_") {
+						return err
+					}
+					// A very small exponent can underflow before big.ParseFloat
+					// can represent it. It still truncates to zero nanoseconds.
+					if n == 0 {
+						field.SetInt(0)
+						return nil
+					}
 				}
 			}
 			// Could not unmarshal, check for kind, e.g. renamed type from basic type
