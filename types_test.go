@@ -286,14 +286,34 @@ func TestDurationWithoutUnit(t *testing.T) {
 		Timeout time.Duration `csv:"timeout"`
 	}
 	var got []job
-	if err := UnmarshalString("timeout\n1500000000\n", &got); err != nil {
-		t.Fatal(err)
+	for _, test := range []struct {
+		input string
+		want  time.Duration
+	}{
+		{"1500000000", 1500 * time.Millisecond},
+		{"1.9", 1},
+		{"-2.5e2", -250},
+		{"9007199254740993.0", 9007199254740993},
+		{"1.0e-100000000000", 0},
+	} {
+		if err := UnmarshalString("timeout\n"+test.input+"\n", &got); err != nil {
+			t.Fatalf("%q: %v", test.input, err)
+		}
+		if len(got) != 1 || got[0].Timeout != test.want {
+			t.Errorf("%q: got %+v, want %v", test.input, got, test.want)
+		}
 	}
-	if len(got) != 1 || got[0].Timeout != 1500*time.Millisecond {
-		t.Errorf("expected nanoseconds, got %+v", got)
+}
+
+func TestInvalidDuration(t *testing.T) {
+	type job struct {
+		Timeout time.Duration `csv:"timeout"`
 	}
-	if err := UnmarshalString("timeout\n5 apples\n", &got); err == nil {
-		t.Error("expected an error")
+	for _, input := range []string{"5 apples", "1.5sec", "1.2.3s", "2562048.0h", "-2562048.0h", "1.2_3e5"} {
+		var got []job
+		if err := UnmarshalString("timeout\n"+input+"\n", &got); err == nil {
+			t.Errorf("expected an error for %q, got %+v", input, got)
+		}
 	}
 }
 
