@@ -38,8 +38,28 @@ func (f fieldInfo) getFirstKey() string {
 }
 
 func (f fieldInfo) matchesKey(key string) bool {
+	return f.matchesWholeKey(key) || f.matchesPartOfKey(key)
+}
+
+// matchesWholeKey reports whether key is one of the field's keys, apart from
+// surrounding space and zero width characters.
+func (f fieldInfo) matchesWholeKey(key string) bool {
 	for _, k := range f.keys {
-		if key == k || strings.TrimSpace(key) == k || (f.partial && strings.Contains(key, k)) || removeZeroWidthChars(key) == k {
+		if key == k || strings.TrimSpace(key) == k || removeZeroWidthChars(key) == k {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesPartOfKey reports whether the field is tagged partial and key contains
+// one of its keys.
+func (f fieldInfo) matchesPartOfKey(key string) bool {
+	if !f.partial {
+		return false
+	}
+	for _, k := range f.keys {
+		if strings.Contains(key, k) {
 			return true
 		}
 	}
