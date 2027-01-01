@@ -520,12 +520,23 @@ func ensureOutCapacity(out *reflect.Value, csvLen int) error {
 	return nil
 }
 
+// getCSVFieldPosition returns the field for a CSV header. Fields that name the
+// whole header come before partial fields that only match a part of it, so a
+// partial field can't take the column of another field.
 func getCSVFieldPosition(key string, structInfo *structInfo, curHeaderCount int) *fieldInfo {
 	matchedFieldCount := 0
-	for _, field := range structInfo.Fields {
-		if field.matchesKey(key) {
+	for i := range structInfo.Fields {
+		if structInfo.Fields[i].matchesWholeKey(key) {
 			if matchedFieldCount >= curHeaderCount {
-				return &field
+				return &structInfo.Fields[i]
+			}
+			matchedFieldCount++
+		}
+	}
+	for i := range structInfo.Fields {
+		if field := &structInfo.Fields[i]; field.matchesPartOfKey(key) && !field.matchesWholeKey(key) {
+			if matchedFieldCount >= curHeaderCount {
+				return field
 			}
 			matchedFieldCount++
 		}

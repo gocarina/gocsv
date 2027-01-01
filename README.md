@@ -206,6 +206,10 @@ These settings are package-wide. Configure them before starting concurrent
 decodes. Use `gocsv.SetHeaderNormalizer(gocsv.DefaultNameNormalizer())` to
 restore case-sensitive matching.
 
+A field tagged `csv:"name,partial"` takes any column whose header contains
+`name`. A field that names the whole header, such as `csv:"last_name"`, gets
+that column first, whatever the order of the fields.
+
 Headers containing commas
 ---
 

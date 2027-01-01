@@ -1565,6 +1565,79 @@ x,42
 	}
 }
 
+func TestPartialKeyLeavesColumnsOfOtherFields(t *testing.T) {
+	type partialFirst struct {
+		Name     string `csv:"name,partial"`
+		LastName string `csv:"last_name"`
+	}
+	type partialLast struct {
+		LastName string `csv:"last_name"`
+		Name     string `csv:"name,partial"`
+	}
+	for _, header := range []string{
+		"name (en),last_name",
+		"name (en), last_name ",
+		"name (en),\u200Blast_name",
+		"name,last_name",
+	} {
+		content := header + "\nAnn,Lee\n"
+
+		var first []partialFirst
+		if err := UnmarshalString(content, &first); err != nil {
+			t.Fatal(err)
+		}
+		if want := []partialFirst{{Name: "Ann", LastName: "Lee"}}; !reflect.DeepEqual(first, want) {
+			t.Errorf("%q: got %+v, want %+v", header, first, want)
+		}
+
+		var last []partialLast
+		if err := UnmarshalString(content, &last); err != nil {
+			t.Fatal(err)
+		}
+		if want := []partialLast{{Name: "Ann", LastName: "Lee"}}; !reflect.DeepEqual(last, want) {
+			t.Errorf("%q: got %+v, want %+v", header, last, want)
+		}
+
+		var rows []partialFirst
+		if err := UnmarshalStringToCallback(content, func(row partialFirst) { rows = append(rows, row) }); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(rows, first) {
+			t.Errorf("%q: callback got %+v, want %+v", header, rows, first)
+		}
+
+		um, err := NewUnmarshaller(csv.NewReader(strings.NewReader(content)), partialFirst{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := um.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (partialFirst{Name: "Ann", LastName: "Lee"}); row != want {
+			t.Errorf("%q: Unmarshaller got %+v, want %+v", header, row, want)
+		}
+	}
+}
+
+func TestPartialKeyWithAlignedDuplicateHeaders(t *testing.T) {
+	ShouldAlignDuplicateHeadersWithStructFieldOrder = true
+	defer func() { ShouldAlignDuplicateHeadersWithStructFieldOrder = false }()
+
+	type row struct {
+		Partial string `csv:"name,partial"`
+		First   string `csv:"last_name"`
+		Second  string `csv:"last_name"`
+	}
+	var rows []row
+	if err := UnmarshalString("last_name,last_name,last_name\n1,2,3\n", &rows); err != nil {
+		t.Fatal(err)
+	}
+	if want := []row{{Partial: "3", First: "1", Second: "2"}}; !reflect.DeepEqual(rows, want) {
+		t.Errorf("got %+v, want %+v", rows, want)
+	}
+}
+
 func TestTrimTagWhitespace(t *testing.T) {
 	type whiteSpaceOptionStruct struct {
 		Foo *string `csv:"foo, omitempty"`
