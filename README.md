@@ -88,6 +88,18 @@ func main() {
 
 ```
 
+Reading large CSV files
+---
+
+Pass an open `*os.File` directly to `gocsv.UnmarshalToCallback` to process
+one record at a time without collecting all the rows in a slice. GoCSV
+reads the header once and calls your function with each decoded struct.
+The [runnable example](callback_example_test.go) totals the units ordered
+by a customer whose name contains a comma.
+
+If the callback returns an error, GoCSV stops calling it, drains the
+parser and returns that error.
+
 Customizable Converters
 ---
 
